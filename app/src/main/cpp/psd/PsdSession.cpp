@@ -16,7 +16,11 @@ namespace vt {
 
 std::unique_ptr<PsdSession> PsdSession::open(const std::string& path, std::string& error) {
     std::unique_ptr<PsdSession> s(new PsdSession());
+#ifdef _WIN32
+    s->file_ = std::make_unique<Win32File>(&s->allocator_, path);
+#else
     s->file_ = std::make_unique<AndroidFile>(&s->allocator_, path);
+#endif
     if (!s->file_->OpenRead(L"")) {
         error = "open failed: " + path;
         return nullptr;

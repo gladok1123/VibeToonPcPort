@@ -36,6 +36,24 @@ if(WIN32)
     # The test uses assert(); Release builds must not disable it.
     target_compile_options(PaintBackupPolicyTest PRIVATE /UNDEBUG)
     add_test(NAME PaintBackupPolicy COMMAND PaintBackupPolicyTest)
+    # Isolated SDK file adapter smoke: sparse I/O, not a PSD parser test.
+    set(PSD_SDK_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/third_party/psd_sdk/src)
+    add_executable(Win32FileTest ../../test/cpp/Win32FileTest.cpp psd/Win32File.cpp
+        ${PSD_SDK_ROOT}/Psd/PsdFile.cpp ${PSD_SDK_ROOT}/Psd/PsdAllocator.cpp)
+    target_include_directories(Win32FileTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${PSD_SDK_ROOT})
+    target_compile_definitions(Win32FileTest PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+    add_test(NAME Win32File COMMAND Win32FileTest)
+    # Compile the Windows PSD path independently of the renderer JNI DLL.
+    file(GLOB PSD_SDK_SOURCES CONFIGURE_DEPENDS ${PSD_SDK_ROOT}/Psd/*.cpp)
+    list(FILTER PSD_SDK_SOURCES EXCLUDE REGEX ".*/PsdNativeFile.*\\.cpp$")
+    list(FILTER PSD_SDK_SOURCES EXCLUDE REGEX ".*/PsdPch\\.cpp$")
+    add_library(psd_windows STATIC ${PSD_SDK_SOURCES} psd/Win32File.cpp psd/PsdLayerReader.cpp psd/PsdSession.cpp)
+    target_include_directories(psd_windows PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${PSD_SDK_ROOT})
+    target_compile_definitions(psd_windows PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+    add_executable(PsdHeaderWin32Test ../../test/cpp/PsdHeaderWin32Test.cpp)
+    target_link_libraries(PsdHeaderWin32Test PRIVATE psd_windows)
+    target_compile_definitions(PsdHeaderWin32Test PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+    add_test(NAME PsdHeaderWin32 COMMAND PsdHeaderWin32Test)
     return()
 endif()
 

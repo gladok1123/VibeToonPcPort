@@ -11,7 +11,11 @@
 #include "Psd/PsdDocument.h"
 #include "Psd/PsdLayerMaskSection.h"
 #include "Psd/PsdMallocAllocator.h"
+#ifdef _WIN32
+#include "psd/Win32File.h"
+#else
 #include "psd/AndroidFile.h"
+#endif
 
 namespace vt {
 
@@ -37,7 +41,11 @@ private:
     PsdSession() = default;
 
     psd::MallocAllocator allocator_;
+#ifdef _WIN32
+    std::unique_ptr<Win32File> file_;
+#else
     std::unique_ptr<AndroidFile> file_;
+#endif
     psd::Document* doc_ = nullptr;
     psd::LayerMaskSection* sec_ = nullptr;
     std::mutex mu_;

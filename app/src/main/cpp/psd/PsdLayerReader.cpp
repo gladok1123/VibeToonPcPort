@@ -4,8 +4,10 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#ifndef _WIN32
 #include <fcntl.h>
 #include <unistd.h>
+#endif
 
 #include "Psd/Psd.h"
 #include "Psd/PsdMallocAllocator.h"
@@ -18,13 +20,30 @@
 #include "Psd/PsdColorMode.h"
 
 #include "common/Log.h"
+#ifdef _WIN32
+#include "psd/Win32File.h"
+#else
 #include "psd/AndroidFile.h"
+#endif
 
 namespace vt {
 namespace {
 
 // Проверка заголовка: размер >= 26, сигнатура "8BPS", версия 1 (2 = PSB, не поддерживаем).
 bool checkHeader(const std::string& path, std::string& err) {
+#ifdef _WIN32
+    psd::MallocAllocator allocator;
+    Win32File file(&allocator, path);
+    if (!file.OpenRead(L"")) { err = "open failed"; return false; }
+    uint8_t h[26];
+    auto operation = file.Read(h, sizeof h, 0);
+    const bool readOk = file.WaitForRead(operation);
+    file.Close();
+    if (!readOk || h[0] != '8' || h[1] != 'B' || h[2] != 'P' || h[3] != 'S') {
+        err = "not a PSD";
+        return false;
+    }
+#else
     int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
     if (fd < 0) {
         err = "open failed errno=" + std::to_string(errno);
@@ -37,6 +56,7 @@ bool checkHeader(const std::string& path, std::string& err) {
         err = "not a PSD";
         return false;
     }
+#endif
     int version = (h[4] << 8) | h[5];
     if (version != 1) {
         err = "PSB not supported (version=" + std::to_string(version) + ")";
@@ -78,7 +98,11 @@ ReadResult readPsdLayers(const std::string& path) {
     if (!checkHeader(path, r.error)) return r;
 
     psd::MallocAllocator allocator;
+#ifdef _WIN32
+    Win32File file(&allocator, path);
+#else
     AndroidFile file(&allocator, path);
+#endif
     if (!file.OpenRead(L"")) {
         r.error = "open failed: " + path;
         return r;
