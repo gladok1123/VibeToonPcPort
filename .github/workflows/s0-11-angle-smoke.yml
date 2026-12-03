@@ -90,7 +90,7 @@ jobs:
             if ($contents -notmatch '(?m)^OK: EGL (\d+)\.(\d+)\s*$') { throw 'EGL version output missing' }
             $major = [int]$Matches[1]; $minor = [int]$Matches[2]
             if ($major -lt 1 -or ($major -eq 1 -and $minor -lt 5)) { throw "EGL version below 1.5: $major.$minor" }
-            if ($contents -notmatch '(?m)^Vendor: (Google Inc\.|ANGLE)\s*$') { throw 'EGL vendor does not meet the stated criterion' }
+            if ($contents -notmatch '(?m)^Vendor: (Google Inc\.|ANGLE)(?:[ \t]+\([^\r\n]*\))?[ \t]*\r?$') { throw 'EGL vendor does not meet the stated criterion' }
             Note 'RESULT: PASS (EGL initialization only; backend and physical GPU not verified)'
           } catch {
             Note "RESULT: NOT PASSED: $($_.Exception.Message)"
