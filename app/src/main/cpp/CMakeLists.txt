@@ -6,6 +6,15 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # Windows S1 renderer-only build. The Android build below remains unchanged.
 if(WIN32)
+    # FindJNI can interpret raw Windows backslashes in JAVA_HOME as escapes.
+    if(DEFINED JAVA_HOME AND NOT "${JAVA_HOME}" STREQUAL "")
+        file(TO_CMAKE_PATH "${JAVA_HOME}" JAVA_HOME)
+        set(JAVA_HOME "${JAVA_HOME}" CACHE PATH "Java development kit root" FORCE)
+    endif()
+    if(DEFINED ENV{JAVA_HOME} AND NOT "$ENV{JAVA_HOME}" STREQUAL "")
+        file(TO_CMAKE_PATH "$ENV{JAVA_HOME}" _java_home_env)
+        set(ENV{JAVA_HOME} "${_java_home_env}")
+    endif()
     find_package(JNI REQUIRED)
     find_package(unofficial-angle CONFIG REQUIRED)
     find_path(KHRONOS_INCLUDE_DIR NAMES EGL/egl.h
@@ -18,6 +27,9 @@ if(WIN32)
     target_link_libraries(vibetoon_native PRIVATE
         unofficial::angle::libEGL unofficial::angle::libGLESv2)
     target_compile_definitions(vibetoon_native PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+    add_executable(angle_window_smoke desktop/AngleSmoke.cpp)
+    target_include_directories(angle_window_smoke PRIVATE ${KHRONOS_INCLUDE_DIR})
+    target_link_libraries(angle_window_smoke PRIVATE unofficial::angle::libEGL unofficial::angle::libGLESv2 user32)
     enable_testing()
     add_executable(PaintBackupPolicyTest ../../test/cpp/PaintBackupPolicyTest.cpp)
     target_include_directories(PaintBackupPolicyTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

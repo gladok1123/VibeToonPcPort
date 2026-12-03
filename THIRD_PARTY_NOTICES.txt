@@ -1,0 +1,29 @@
+VibeToon Windows port - Third-Party Notices (work in progress)
+
+These components are NOT covered by the VibeToon LICENSE; each keeps its own
+license and required notices, which must be preserved in every distribution.
+This inventory is incomplete and is not a release-ready licensing audit.
+
+1. ANGLE (libEGL.dll, libGLESv2.dll) - OpenGL ES on Direct3D
+   Copyright The ANGLE Project Authors
+   License: BSD 3-Clause
+   When the DLLs are distributed, include the ANGLE license text and the
+   notices of ANGLE's own third-party dependencies, taken from
+   <vcpkg>/installed/x64-windows/share/angle/copyright.
+   Verify transitive component licenses and notices separately.
+
+2. vcpkg (build tool only, not distributed) - MIT License.
+
+3. PSD SDK (vendored source, app/src/main/cpp/third_party/psd_sdk)
+   Copyright 2011-2020, Molecular Matters GmbH
+   License: BSD 2-Clause. Full license and disclaimer:
+   app/src/main/cpp/third_party/psd_sdk/LICENSE
+   Preserve that license in source distributions and reproduce its notice,
+   conditions and disclaimer in the documentation and/or other materials
+   supplied with binary distributions, as required by the license.
+   Further inspect bundled third-party material within the SDK separately.
+
+4. Gradle wrapper and build tools; Kotlin, Compose Desktop and transitive
+   runtime/build dependencies - identification and license/notice review
+   remain open. Do not assume this list is exhaustive or sufficient for a
+   release. Include applicable license texts and notices before distribution.
