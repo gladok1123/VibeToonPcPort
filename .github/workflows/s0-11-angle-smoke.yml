@@ -51,7 +51,7 @@ jobs:
             $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
             if ($LASTEXITCODE -ne 0 -or !$vs) { throw 'Visual Studio with MSVC not found' }
             Note "VS: $vs"
-            Run 'MSVC and Windows SDK' { cmd.exe /d /s /c "`"call `"`"$vs\Common7\Tools\VsDevCmd.bat`"`" -arch=x64 -host_arch=x64 >nul && cl && echo WindowsSDKVersion=%WindowsSDKVersion%`"" }
+            Run 'MSVC and Windows SDK' { cmd.exe /d /v:on /s /c "`"call `"`"$vs\Common7\Tools\VsDevCmd.bat`"`" -arch=x64 -host_arch=x64 >nul && cl /? && echo WindowsSDKVersion=!WindowsSDKVersion!`"" }
             Run 'clone vcpkg' { git clone --no-checkout https://github.com/microsoft/vcpkg.git $vcpkg }
             Run 'checkout baseline' { git -C $vcpkg checkout --detach $baseline }
             $head = (git -C $vcpkg rev-parse HEAD).Trim()
