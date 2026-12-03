@@ -10,4 +10,8 @@ object NativeSmoke {
     }
 
     external fun ping(): Int
+    external fun createHost(width: Int, height: Int): Long
+    external fun resizeHost(host: Long, width: Int, height: Int)
+    external fun renderHost(host: Long): IntArray
+    external fun closeHost(host: Long)
 }

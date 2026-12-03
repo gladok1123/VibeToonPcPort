@@ -20,7 +20,7 @@ if(WIN32)
     find_path(KHRONOS_INCLUDE_DIR NAMES EGL/egl.h
         HINTS "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/include" REQUIRED)
     add_library(vibetoon_native SHARED
-        desktop/DesktopBridge.cpp
+        desktop/DesktopBridge.cpp desktop/DesktopGlHost.cpp
         render/GlUtil.cpp render/Renderer.cpp render/Paint.cpp render/UploadQueue.cpp)
     target_include_directories(vibetoon_native PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR} ${JNI_INCLUDE_DIRS} ${KHRONOS_INCLUDE_DIR})

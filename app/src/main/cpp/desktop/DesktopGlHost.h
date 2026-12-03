@@ -1,0 +1,33 @@
+#pragma once
+
+#include <EGL/egl.h>
+#include <memory>
+#include <string>
+#include <thread>
+#include <vector>
+#include "render/Renderer.h"
+
+// S1 preview only: EGL and Renderer are owned by one calling thread.
+class DesktopGlHost {
+public:
+    DesktopGlHost();
+    ~DesktopGlHost();
+    bool initialize(int width, int height, std::string& error);
+    bool resize(int width, int height, std::string& error);
+    bool render(std::vector<unsigned char>& pixels, bool& needsMore, std::string& error);
+    bool onOwnerThread() const;
+    int width() const { return width_; }
+    int height() const { return height_; }
+    int maxTextureSize() const { return maxTextureSize_; }
+private:
+    bool makeCurrent(std::string& error);
+    void cleanup();
+    EGLDisplay display_ = EGL_NO_DISPLAY;
+    EGLContext context_ = EGL_NO_CONTEXT;
+    EGLSurface surface_ = EGL_NO_SURFACE;
+    EGLConfig config_ = nullptr;
+    int width_ = 0, height_ = 0, maxTextureSize_ = 0;
+    bool rendererInitialized_ = false;
+    std::unique_ptr<vt::Renderer> renderer_;
+    std::thread::id owner_;
+};
