@@ -1,0 +1,88 @@
+name: Sprint 1 Windows build
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'app/src/main/cpp/**'
+      - 'app/src/test/cpp/**'
+      - 'desktop/**'
+      - 'gradle/**'
+      - 'gradlew*'
+      - '*gradle*'
+      - 'vcpkg.json'
+      - '.github/workflows/sprint1-native.yml'
+permissions:
+  contents: read
+  checks: write
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test
+        id: build
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $log = Join-Path $env:RUNNER_TEMP 'sprint1-result.txt'
+          $vcpkg = Join-Path $env:RUNNER_TEMP 'vcpkg-sprint1'
+          $baseline = 'aa51188912cc6622d21fef9663697914f94e2855'
+          function Note([string] $text) { Write-Host $text; Add-Content -Path $log -Value $text -Encoding utf8 }
+          function Run([string] $label, [scriptblock] $command) {
+            Note "`n=== $label ==="
+            $ErrorActionPreference = 'Continue'
+            & $command 2>&1 | ForEach-Object { "$_" | Tee-Object -FilePath $log -Append }
+            $code = $LASTEXITCODE
+            $ErrorActionPreference = 'Stop'
+            Note "EXIT $label = $code"
+            if ($code -ne 0) { throw "$label failed with exit code $code" }
+          }
+          Set-Content $log 'Sprint 1 Windows build' -Encoding utf8
+          try {
+            if (!$env:JAVA_HOME_17_X64) { throw 'JDK 17 unavailable' }
+            $env:JAVA_HOME = $env:JAVA_HOME_17_X64
+            $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
+            Run 'Java' { java -version }
+            Run 'clone vcpkg' { git clone --no-checkout https://github.com/microsoft/vcpkg.git $vcpkg }
+            Run 'checkout baseline' { git -C $vcpkg checkout --detach $baseline }
+            $head = (git -C $vcpkg rev-parse HEAD).Trim()
+            if ($LASTEXITCODE -ne 0 -or $head -ne $baseline) { throw "Wrong baseline $head" }
+            Note "VCPKG HEAD: $head"
+            Run 'bootstrap vcpkg' { & (Join-Path $vcpkg 'bootstrap-vcpkg.bat') -disableMetrics }
+            Run 'install ANGLE manifest' { & (Join-Path $vcpkg 'vcpkg.exe') install --triplet x64-windows "--x-manifest-root=$env:GITHUB_WORKSPACE" --disable-metrics }
+            $installed = Join-Path $env:GITHUB_WORKSPACE 'vcpkg_installed'
+            Run 'configure' { cmake -S app/src/main/cpp -B out/native -G 'Visual Studio 17 2022' -A x64 "-DCMAKE_TOOLCHAIN_FILE=$vcpkg/scripts/buildsystems/vcpkg.cmake" "-DVCPKG_MANIFEST_DIR=$env:GITHUB_WORKSPACE" "-DVCPKG_INSTALLED_DIR=$installed" '-DVCPKG_TARGET_TRIPLET=x64-windows' "-DJAVA_HOME=$env:JAVA_HOME" }
+            Run 'build native' { cmake --build out/native --config Release }
+            Run 'policy test' { ctest --test-dir out/native -C Release -R '^PaintBackupPolicy$' --output-on-failure --no-tests=error }
+            $bin = Join-Path $installed 'x64-windows/bin'
+            Copy-Item (Join-Path $bin '*.dll') 'out/native/Release/'
+            Run 'compile JNI Java smoke' { javac -d out/jni-test desktop/src/test/java/com/vibetoon/desktop/NativeSmoke.java }
+            Run 'JNI ping' { java -cp out/jni-test com.vibetoon.desktop.NativeSmoke "$env:GITHUB_WORKSPACE/out/native/Release" }
+            Run 'Gradle desktop assemble' { .\gradlew.bat :desktop:assemble --no-daemon }
+            Note 'RESULT: build, policy and JNI passed; graphical and physical GPU tests NOT performed.'
+          } catch { Note "RESULT: NOT PASSED: $($_.Exception.Message)"; throw }
+      - name: Publish detailed result
+        if: always()
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_OUTCOME: ${{ steps.build.outcome }}
+        run: |
+          $log = Join-Path $env:RUNNER_TEMP 'sprint1-result.txt'
+          $text = if (Test-Path $log) { Get-Content $log -Raw } else { 'No build log was produced.' }
+          if ($text.Length -gt 48000) { $text = "[Earlier output truncated; see artifact]`n" + $text.Substring($text.Length - 48000) }
+          $conclusion = if ($env:BUILD_OUTCOME -eq 'success') { 'success' } else { 'failure' }
+          $body = @{ name = 'Sprint 1 detailed result'; head_sha = $env:GITHUB_SHA; status = 'completed'; conclusion = $conclusion; output = @{ title = "Sprint 1 build: $conclusion"; summary = "``````text`n$text`n``````" } } | ConvertTo-Json -Depth 6 -Compress
+          $bodyFile = Join-Path $env:RUNNER_TEMP 'sprint1-check.json'
+          [IO.File]::WriteAllText($bodyFile, $body, [Text.UTF8Encoding]::new($false))
+          gh api --method POST "repos/$env:GITHUB_REPOSITORY/check-runs" --input $bodyFile
+          if ($LASTEXITCODE -ne 0) { throw 'Check-run publication failed' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sprint1-diagnostics
+          path: |
+            ${{ runner.temp }}/sprint1-result.txt
+            ${{ runner.temp }}/vcpkg-sprint1/buildtrees/**/*.log
+          if-no-files-found: warn

@@ -1,0 +1,56 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(vibetoon_native LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+# Windows S1 renderer-only build. The Android build below remains unchanged.
+if(WIN32)
+    find_package(JNI REQUIRED)
+    find_package(unofficial-angle CONFIG REQUIRED)
+    find_path(KHRONOS_INCLUDE_DIR NAMES EGL/egl.h
+        HINTS "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/include" REQUIRED)
+    add_library(vibetoon_native SHARED
+        desktop/DesktopBridge.cpp
+        render/GlUtil.cpp render/Renderer.cpp render/Paint.cpp render/UploadQueue.cpp)
+    target_include_directories(vibetoon_native PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR} ${JNI_INCLUDE_DIRS} ${KHRONOS_INCLUDE_DIR})
+    target_link_libraries(vibetoon_native PRIVATE
+        unofficial::angle::libEGL unofficial::angle::libGLESv2)
+    target_compile_definitions(vibetoon_native PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+    enable_testing()
+    add_executable(PaintBackupPolicyTest ../../test/cpp/PaintBackupPolicyTest.cpp)
+    target_include_directories(PaintBackupPolicyTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    # The test uses assert(); Release builds must not disable it.
+    target_compile_options(PaintBackupPolicyTest PRIVATE /UNDEBUG)
+    add_test(NAME PaintBackupPolicy COMMAND PaintBackupPolicyTest)
+    return()
+endif()
+
+# ---- psd_sdk как статическая библиотека ----
+set(PSD_SDK_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/third_party/psd_sdk/src)
+file(GLOB PSD_SDK_SOURCES CONFIGURE_DEPENDS ${PSD_SDK_ROOT}/Psd/*.cpp)
+# Платформенные файлы (Windows/Linux/Mac) не нужны: у нас свой AndroidFile.
+# PsdPch.cpp - прекомпилированный заголовок, тоже не нужен.
+list(FILTER PSD_SDK_SOURCES EXCLUDE REGEX ".*/PsdNativeFile.*\\.cpp$")
+list(FILTER PSD_SDK_SOURCES EXCLUDE REGEX ".*/PsdPch\\.cpp$")
+
+add_library(psd_sdk STATIC ${PSD_SDK_SOURCES})
+target_include_directories(psd_sdk PUBLIC ${PSD_SDK_ROOT} PRIVATE ${PSD_SDK_ROOT}/Psd)
+# -w: заглушить предупреждения чужого кода; NDEBUG: отключить assert в psd_sdk
+target_compile_options(psd_sdk PRIVATE -w -O2 -DNDEBUG)
+
+# ---- наша нативная библиотека (имя = System.loadLibrary("vibetoon_native")) ----
+add_library(vibetoon_native SHARED
+    jni/PsdBridge.cpp
+    jni/RenderBridge.cpp
+    render/GlUtil.cpp
+    render/Renderer.cpp
+    render/Paint.cpp
+    render/UploadQueue.cpp
+    psd/PsdSession.cpp
+    psd/AndroidFile.cpp
+    psd/PsdLayerReader.cpp)
+target_include_directories(vibetoon_native PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_options(vibetoon_native PRIVATE -Wall -Wextra)
+target_link_libraries(vibetoon_native PRIVATE psd_sdk log android GLESv3 EGL jnigraphics)

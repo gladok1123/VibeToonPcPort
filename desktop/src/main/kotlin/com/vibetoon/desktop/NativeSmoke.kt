@@ -1,0 +1,13 @@
+package com.vibetoon.desktop
+
+import java.io.File
+
+object NativeSmoke {
+    fun load() {
+        val directory = System.getProperty("vibetoon.native.dir")
+            ?: error("Set vibetoon.native.dir to the absolute native DLL directory")
+        System.load(File(directory, "vibetoon_native.dll").absolutePath)
+    }
+
+    external fun ping(): Int
+}

@@ -1,2 +1,7 @@
 # CMake smoke build output
 /angle-smoke/out/
+
+# Gradle and native build products
+.gradle/
+**/build/
+/out/
