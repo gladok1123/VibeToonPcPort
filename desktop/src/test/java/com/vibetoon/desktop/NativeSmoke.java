@@ -7,13 +7,16 @@ import java.util.concurrent.atomic.AtomicReference;
 public final class NativeSmoke {
     public native int ping();
     public native long createHost(int width, int height);
+    public native long createTriangleHost(int width, int height);
+    public native int[] renderTriangleHost(long host, float angle);
     public native void resizeHost(long host, int width, int height);
     public native int[] renderHost(long host);
     public native void closeHost(long host);
 
     private void checkFrame(long host, int width, int height) {
         int[] frame = renderHost(host);
-        if (frame == null || frame.length != width * height) throw new AssertionError("Unexpected frame size");
+        if (frame == null || frame.length != width * height + 1) throw new AssertionError("Unexpected frame size");
+        if (frame[width * height] != 0) throw new AssertionError("Unexpected queued work on empty renderer");
         int corner = frame[0];
         int center = frame[(height / 2) * width + width / 2];
         if (corner == center) throw new AssertionError("Canvas and background unexpectedly match: " + Integer.toHexString(center));
@@ -43,6 +46,16 @@ public final class NativeSmoke {
                 bridge.checkFrame(host, 80, 60);
             } finally { bridge.closeHost(host); }
             System.out.println("Renderer host create/readback/resize/thread-check/close OK");
+            long triangle = bridge.createTriangleHost(64, 48);
+            try {
+                int[] first = bridge.renderTriangleHost(triangle, 0f);
+                int[] rotated = bridge.renderTriangleHost(triangle, 1f);
+                if (first.length != 64 * 48 + 1 || first[0] == first[24 * 64 + 32]) throw new AssertionError("Triangle missing");
+                if (java.util.Arrays.equals(first, rotated)) throw new AssertionError("Triangle did not animate");
+                bridge.resizeHost(triangle, 80, 60);
+                if (bridge.renderTriangleHost(triangle, 1f).length != 80 * 60 + 1) throw new AssertionError("Triangle resize failed");
+            } finally { bridge.closeHost(triangle); }
+            System.out.println("Triangle pbuffer animation/resize/close OK");
         }
     }
 }

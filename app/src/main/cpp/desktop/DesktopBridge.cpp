@@ -21,17 +21,25 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_vibetoon_desktop_NativeSmoke_createH
         return static_cast<jlong>(reinterpret_cast<intptr_t>(host.release()));
     } catch (const std::exception& e) { fail(env, e.what()); return 0; }
 }
+extern "C" JNIEXPORT jlong JNICALL Java_com_vibetoon_desktop_NativeSmoke_createTriangleHost(JNIEnv* env, jobject, jint w, jint h) {
+    try {
+        auto host = std::make_unique<DesktopGlHost>(); std::string error;
+        if (!host->initialize(w, h, error, true)) { fail(env, error); return 0; }
+        return static_cast<jlong>(reinterpret_cast<intptr_t>(host.release()));
+    } catch (const std::exception& e) { fail(env, e.what()); return 0; }
+}
 extern "C" JNIEXPORT void JNICALL Java_com_vibetoon_desktop_NativeSmoke_resizeHost(JNIEnv* env, jobject, jlong handle, jint w, jint h) {
     auto* host = from(handle); if (!host) { fail(env, "null host"); return; }
     std::string error; if (!host->resize(w, h, error)) fail(env, error);
 }
-extern "C" JNIEXPORT jintArray JNICALL Java_com_vibetoon_desktop_NativeSmoke_renderHost(JNIEnv* env, jobject, jlong handle) {
+static jintArray render(JNIEnv* env, jlong handle, bool triangle, float angle) {
     auto* host = from(handle); if (!host) { fail(env, "null host"); return nullptr; }
     try {
         std::vector<unsigned char> rgba; bool needsMore = false; std::string error;
-        if (!host->render(rgba, needsMore, error)) { fail(env, error); return nullptr; }
+        if (!(triangle ? host->renderTriangle(rgba, angle, error) : host->render(rgba, needsMore, error))) { fail(env, error); return nullptr; }
         const int w = host->width(), h = host->height();
-        std::vector<jint> argb(static_cast<size_t>(w) * h);
+        std::vector<jint> argb(static_cast<size_t>(w) * h + 1);
+        argb.back() = needsMore ? 1 : 0;
         for (int y = 0; y < h; ++y) for (int x = 0; x < w; ++x) {
             const size_t src = (static_cast<size_t>(h - 1 - y) * w + x) * 4;
             // The preview is opaque; preserve GL's channel order and flip bottom-up rows.
@@ -43,6 +51,12 @@ extern "C" JNIEXPORT jintArray JNICALL Java_com_vibetoon_desktop_NativeSmoke_ren
         if (out) env->SetIntArrayRegion(out, 0, static_cast<jsize>(argb.size()), argb.data());
         return out;
     } catch (const std::exception& e) { fail(env, e.what()); return nullptr; }
+}
+extern "C" JNIEXPORT jintArray JNICALL Java_com_vibetoon_desktop_NativeSmoke_renderHost(JNIEnv* env, jobject, jlong handle) {
+    return render(env, handle, false, 0.f);
+}
+extern "C" JNIEXPORT jintArray JNICALL Java_com_vibetoon_desktop_NativeSmoke_renderTriangleHost(JNIEnv* env, jobject, jlong handle, jfloat angle) {
+    return render(env, handle, true, angle);
 }
 extern "C" JNIEXPORT void JNICALL Java_com_vibetoon_desktop_NativeSmoke_closeHost(JNIEnv* env, jobject, jlong handle) {
     auto* host = from(handle); if (!host) return;

@@ -6,23 +6,31 @@
 
 S0-11: Windows EGL 1.5 и `Google Inc. (Microsoft)` подтверждены; исправленный [workflow 47089102796](https://github.com/gladok1123/VibeToonPcPort/actions/runs/47089102796) зелёный. Физический GPU и ES-контекст не проверены.
 
-## Статус S1
+## Статус S1 (2026-12-03)
 
-- S1-01: Windows renderer-only CMake, manifest, Compose Desktop scaffold подготовлены; Windows-сборка и открытие окна ожидают проверки.
-- S1-02: JNI `ping` и отдельный Java smoke подготовлены; проверка на Windows ожидается. Наличие исходников не является доказательством загрузки DLL.
-- S1-03: подготовлен standalone HWND / D3D11 / ES3 прототип с треугольником и resize (`angle_window_smoke`); он ещё не собран и не проверен. Физические GPU недоступны в данном окружении.
-- S1-04: фактические renderer sources с `PaintBackupPolicy.h` и C++ policy test перенесены; Windows-компиляция и `initGL` ещё не подтверждены. `kCopyFrag` лениво создаётся при кисти и не проверяется компиляцией C++; требуется GL-проверка в S5.
-- S1-05: окно содержит только текст JNI smoke; ANGLE/Compose интеграция ещё не реализована.
-- S1-06: кадр настоящего Renderer в Compose не реализован и не проверен; **основной результат спринта не достигнут**.
+- S1-01: Windows native и Compose Desktop собирались в CI; фактическое окно требует ручной проверки.
+- S1-02: JNI ping 2026 подтверждён в CI.
+- S1-03: standalone HWND/D3D11/ES3 треугольник собран, но не запускался и физический GPU не проверен.
+- S1-04: Renderer и PaintBackupPolicy собраны, `initGL` и readback проверены на Microsoft Basic Render Driver. `kCopyFrag` создаётся лениво и требует GL-проверки в S5.
+- S1-05: **частично**: добавлен Compose/SwingPanel pbuffer-прототип анимированного треугольника, пауза и приблизительный CPU p95. Новый автоматический тест ещё ожидает CI; видимость, реальные 100/150/200% DPI, физический GPU и замеры не подтверждены.
+- S1-06: **прототип, не принят**: кадр Renderer прошёл pbuffer JNI smoke в CI, но визуальный вывод в Compose, DPI, корректное закрытие окна и отсутствие утечек на физическом Windows не подтверждены. **Основной результат Спринта 1 не выполнен.**
 
-Workflow `.github/workflows/sprint1-native.yml` проверяет manifest, Windows native build, CTest policy, headless JNI ping и Gradle assemble; визуальные проверки, чистая машина и физические GPU остаются ручными и не подменяются CI. Первый запуск: https://github.com/gladok1123/VibeToonPcPort/actions/runs/47090823725 (исходный commit `64c6a2d`); завершился ошибкой на `FindJNI.cmake`: `Invalid character escape '\h'` при обработке Windows-пути JAVA_HOME. В workflow и CMake добавлена нормализация пути; повторная проверка ещё не завершена. Этот запуск не включает более поздний `angle_window_smoke`. `vibetoon_native.dll`, libEGL.dll и libGLESv2.dll — ожидаемые имена, фактический полный dependency/лицензионный список не установлен.
+Предыдущий успешный [CI 47162218893](https://github.com/wsplrt/VibeToonPcPort/actions/runs/47162218893): native build, CTest 1/1, JNI ping 2026, создание Renderer, RGBA readback 64×48, resize 80×60, проверка thread affinity, закрытие, Gradle assemble. GL renderer: `Microsoft Basic Render Driver`, D3D11, программный рендеринг, не физический GPU. Визуального вывода окна, реальных уровней DPI и измерений утечек этот запуск не проверял.
 
 Локальная проверка policy: `g++ -std=c++17 -Wall -Wextra -I app/src/main/cpp app/src/test/cpp/PaintBackupPolicyTest.cpp -o /tmp/vt-paint-policy-s1 && /tmp/vt-paint-policy-s1` → `PaintBackupPolicyTest OK`; это Linux, не Windows CTest.
 
 ## Эксперимент host и Compose (2026-12-03)
 
-Добавлены `desktop/DesktopGlHost.{h,cpp}` и JNI host в `DesktopBridge.cpp`: единый поток-владелец EGL, D3D11 ES3 pbuffer, `Renderer::initGL`, редакторский `drawFrame`, затем чтение framebuffer 0 (`glReadPixels`), вертикальный flip и ARGB для Swing/Compose. Экспортный `captureFrame` не используется; `drawFrame` false не считается ошибкой. Resize пересоздаёт pbuffer, viewport следует размеру в физических пикселях; размер документа фиксирован 1024×768. Превью ограничено 4096×4096, copy/readback непрерывный с ограничением частоты и не является оценкой производительности. При закрытии GL удаляется на том же потоке. `RendererPreview.kt` — SwingPanel внутри Compose; z-order, DPI, закрытие и видимость окна требуют Windows GUI проверки.
+Добавлены `desktop/DesktopGlHost.{h,cpp}` и JNI host в `DesktopBridge.cpp`: единый поток-владелец EGL, D3D11 ES3 pbuffer, `Renderer::initGL`, редакторский `drawFrame`, затем чтение framebuffer 0 (`glReadPixels`), вертикальный flip и ARGB для Swing/Compose. Экспортный `captureFrame` не используется; `drawFrame` false не считается ошибкой. Resize пересоздаёт pbuffer, viewport следует размеру в физических пикселях; размер документа фиксирован 1024×768. Превью ограничено 4096×4096, CPU readback и копирование остаются дорогим прототипом и не являются оценкой производительности физического GPU. При закрытии GL удаляется на том же потоке. `RendererPreview.kt` — SwingPanel внутри Compose; z-order, DPI, закрытие и видимость окна требуют Windows GUI проверки.
 
-Windows CI дополнен JNI pbuffer тестом с проверками размеров, непустого изображения, resize, отказа вызова с другого потока и закрытия. До выполнения теста реализации не считаются подтверждёнными. Даже при зелёном CI останутся открытыми отображение Compose и проверка физических GPU. `kCopyFrag` создаётся во время работы кисти и в эту проверку не входит; проверка физического пера относится к S5, а не S2.
+Windows CI дополнен JNI pbuffer тестом с проверками размеров, непустого изображения, resize, отказа вызова с другого потока и закрытия. Этот тест прошёл в CI 47162218893. Даже при зелёном CI останутся открытыми отображение Compose и проверка физических GPU. `kCopyFrag` создаётся во время работы кисти и в эту проверку не входит; проверка физического пера относится к S5, а не S2.
 
 Первый запуск новой проверки [47158365197](https://github.com/wsplrt/VibeToonPcPort/actions/runs/47158365197): CMake configure и native build успешны, CTest 1/1, Java smoke компилируется; JNI ping завершился ошибкой загрузки зависимых DLL (`Can't find dependent libraries`). Pbuffer и Gradle не запускались. Для следующего запуска каталог DLL добавлен в PATH запуска Java; для `:desktop:run` PATH также задаётся Gradle. При запуске вне Gradle каталог ANGLE DLL необходимо включить в PATH процесса.
+
+## Новые проверки и ручной протокол
+
+`needsMore` передаётся вместе с пикселями; в отсутствие следующей работы Renderer не опрашивается таймером. Resize, появление компонента и смена graphics configuration инициируют новый кадр; будущие изменения документа обязаны вызывать `invalidateFrame()`. Треугольник намеренно анимируется таймером, умеет паузу. Отображаемый p95 включает CPU render/readback и сборку изображения, но не весь путь до отображения и не является GPU benchmark. Новые тесты: JNI pbuffer проверяет разные кадры анимации и resize; Compose процесс открывает окно, проверяет счётчик кадров и resize, закрывает host; renderer процесс дополнительно проверяет отсутствие кадров в idle. Успех процесса не доказывает, что изображение видно, что реальный DPI менялся, или что утечек нет. На момент записи новые проверки ещё не прошли CI.
+
+На физическом Windows: собрать native и запустить `gradlew.bat :desktop:run` (Renderer), а для треугольника — `gradlew.bat :desktop:run --args="--triangle"`. Зафиксировать модель GPU и GL_RENDERER, проверить видимость, паузу/анимацию, resize и переключение DPI 100/150/200% (включая смену монитора), повторные открытия/закрытия и наблюдение ресурсов в профилировщике. Нужны отдельные фактические результаты для NVIDIA, AMD, Intel Iris Xe; в этой Linux-среде Windows GUI и GPU отсутствуют. CI с программным драйвером не заменяет ручную проверку или тест отсутствия утечек. DPI-тесты по реальным настройкам 100/150/200% не выполнялись.
+
+Лицензирование: оба автора письменно подтвердили совместный текст; PR #11 на последнюю проверку оставался открытым. Полный аудит third-party notices и юридическая достаточность для релиза не подтверждены; не представлять это как отсутствие уже полученных согласий. Проверка физического Windows Ink остаётся задачей S5.

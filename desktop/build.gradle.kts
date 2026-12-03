@@ -15,3 +15,13 @@ tasks.withType<JavaExec>().configureEach {
         environment("PATH", "${nativeDir.absolutePath};${System.getenv("PATH") ?: ""}")
     }
 }
+
+// Automated process smoke; no claim of visual or physical-DPI verification.
+listOf("triangle", "renderer").forEach { mode ->
+    tasks.register<JavaExec>("${mode}ComposeSmoke") {
+        dependsOn(tasks.named("classes"))
+        classpath = sourceSets.main.get().runtimeClasspath
+        mainClass.set("com.vibetoon.desktop.MainKt")
+        args("--${mode}-smoke")
+    }
+}

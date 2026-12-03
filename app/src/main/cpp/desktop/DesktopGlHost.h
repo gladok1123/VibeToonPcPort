@@ -12,15 +12,18 @@ class DesktopGlHost {
 public:
     DesktopGlHost();
     ~DesktopGlHost();
-    bool initialize(int width, int height, std::string& error);
+    bool initialize(int width, int height, std::string& error, bool triangle = false);
     bool resize(int width, int height, std::string& error);
     bool render(std::vector<unsigned char>& pixels, bool& needsMore, std::string& error);
+    bool renderTriangle(std::vector<unsigned char>& pixels, float angle, std::string& error);
     bool onOwnerThread() const;
     int width() const { return width_; }
     int height() const { return height_; }
     int maxTextureSize() const { return maxTextureSize_; }
 private:
     bool makeCurrent(std::string& error);
+    bool readPixels(std::vector<unsigned char>& pixels, std::string& error);
+    bool initTriangle(std::string& error);
     void cleanup();
     EGLDisplay display_ = EGL_NO_DISPLAY;
     EGLContext context_ = EGL_NO_CONTEXT;
@@ -28,6 +31,7 @@ private:
     EGLConfig config_ = nullptr;
     int width_ = 0, height_ = 0, maxTextureSize_ = 0;
     bool rendererInitialized_ = false;
+    unsigned int triangleProgram_ = 0, triangleVao_ = 0;
     std::unique_ptr<vt::Renderer> renderer_;
     std::thread::id owner_;
 };

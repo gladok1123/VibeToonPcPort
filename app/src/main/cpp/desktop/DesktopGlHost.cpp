@@ -16,7 +16,7 @@ DesktopGlHost::DesktopGlHost() : owner_(std::this_thread::get_id()) {}
 DesktopGlHost::~DesktopGlHost() { cleanup(); }
 bool DesktopGlHost::onOwnerThread() const { return owner_ == std::this_thread::get_id(); }
 
-bool DesktopGlHost::initialize(int width, int height, std::string& error) {
+bool DesktopGlHost::initialize(int width, int height, std::string& error, bool triangle) {
     if (!validSize(width, height)) { error = "invalid preview size (1..4096)"; return false; }
     auto getPlatformDisplay = reinterpret_cast<PFNEGLGETPLATFORMDISPLAYEXTPROC>(eglGetProcAddress("eglGetPlatformDisplayEXT"));
     if (!getPlatformDisplay) { error = "eglGetPlatformDisplayEXT unavailable"; return false; }
@@ -32,6 +32,7 @@ bool DesktopGlHost::initialize(int width, int height, std::string& error) {
     context_ = eglCreateContext(display_, config_, EGL_NO_CONTEXT, contextAttrs);
     if (context_ == EGL_NO_CONTEXT) { error = eglError("eglCreateContext ES3"); return false; }
     if (!resize(width, height, error)) return false;
+    if (triangle) return initTriangle(error);
     renderer_ = std::make_unique<vt::Renderer>();
     maxTextureSize_ = renderer_->initGL();
     if (maxTextureSize_ <= 0) { error = "Renderer::initGL failed or GL_MAX_TEXTURE_SIZE <= 0"; return false; }
@@ -70,6 +71,10 @@ bool DesktopGlHost::render(std::vector<unsigned char>& pixels, bool& needsMore, 
     if (!rendererInitialized_ || !makeCurrent(error)) return false;
     for (int i = 0; i < 16 && glGetError() != GL_NO_ERROR; ++i) {} // Bound drain on a lost context.
     needsMore = renderer_->drawFrame(); // false means no queued uploads, not an error.
+    return readPixels(pixels, error);
+}
+
+bool DesktopGlHost::readPixels(std::vector<unsigned char>& pixels, std::string& error) {
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
     glPixelStorei(GL_PACK_ALIGNMENT, 4);
@@ -80,12 +85,43 @@ bool DesktopGlHost::render(std::vector<unsigned char>& pixels, bool& needsMore, 
     return true;
 }
 
+bool DesktopGlHost::initTriangle(std::string& error) {
+    const char* vs = "#version 300 es\nconst vec2 p[3]=vec2[3](vec2(0.,.8),vec2(-.8,-.8),vec2(.8,-.8)); uniform float angle; void main(){float c=cos(angle),s=sin(angle); vec2 v=p[gl_VertexID]; gl_Position=vec4(c*v.x-s*v.y,s*v.x+c*v.y,0.,1.);}";
+    const char* fs = "#version 300 es\nprecision mediump float; out vec4 color; void main(){color=vec4(.2,.7,.9,1.);}";
+    auto compile = [&](GLenum type, const char* source) -> GLuint {
+        GLuint shader = glCreateShader(type); glShaderSource(shader, 1, &source, nullptr); glCompileShader(shader);
+        GLint ok = 0; glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
+        if (!ok) { char log[2048] = {}; glGetShaderInfoLog(shader, sizeof(log), nullptr, log); error = log; glDeleteShader(shader); return 0; }
+        return shader;
+    };
+    GLuint vert = compile(GL_VERTEX_SHADER, vs); if (!vert) return false;
+    GLuint frag = compile(GL_FRAGMENT_SHADER, fs); if (!frag) { glDeleteShader(vert); return false; }
+    triangleProgram_ = glCreateProgram(); glAttachShader(triangleProgram_, vert); glAttachShader(triangleProgram_, frag);
+    glLinkProgram(triangleProgram_); glDeleteShader(vert); glDeleteShader(frag);
+    GLint linked = 0; glGetProgramiv(triangleProgram_, GL_LINK_STATUS, &linked);
+    if (!linked) { char log[2048] = {}; glGetProgramInfoLog(triangleProgram_, sizeof(log), nullptr, log); error = log; return false; }
+    glGenVertexArrays(1, &triangleVao_);
+    std::fprintf(stderr, "Triangle host GL_RENDERER=%s\n", glGetString(GL_RENDERER));
+    return glGetError() == GL_NO_ERROR ? true : (error = "triangle init GL error", false);
+}
+bool DesktopGlHost::renderTriangle(std::vector<unsigned char>& pixels, float angle, std::string& error) {
+    if (!triangleProgram_) { error = "not a triangle host"; return false; }
+    if (!makeCurrent(error)) return false;
+    glBindFramebuffer(GL_FRAMEBUFFER, 0); glViewport(0, 0, width_, height_);
+    glDisable(GL_BLEND); glClearColor(.08f, .08f, .1f, 1.f); glClear(GL_COLOR_BUFFER_BIT);
+    glUseProgram(triangleProgram_); glUniform1f(glGetUniformLocation(triangleProgram_, "angle"), angle);
+    glBindVertexArray(triangleVao_); glDrawArrays(GL_TRIANGLES, 0, 3);
+    return readPixels(pixels, error);
+}
+
 void DesktopGlHost::cleanup() {
     if (!onOwnerThread()) { std::fprintf(stderr, "DesktopGlHost: cleanup on wrong thread\n"); return; }
     if (display_ != EGL_NO_DISPLAY) {
         bool current = context_ != EGL_NO_CONTEXT && surface_ != EGL_NO_SURFACE &&
             eglMakeCurrent(display_, surface_, surface_, context_) == EGL_TRUE;
         // release also cleans partially initialized Renderer objects when a context exists.
+        if (current && triangleVao_) glDeleteVertexArrays(1, &triangleVao_);
+        if (current && triangleProgram_) glDeleteProgram(triangleProgram_);
         if (renderer_ && current) renderer_->release();
         renderer_.reset();
         eglMakeCurrent(display_, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);

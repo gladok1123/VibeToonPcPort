@@ -65,7 +65,8 @@ jobs:
             Run 'JNI ping' { java -cp out/jni-test com.vibetoon.desktop.NativeSmoke "$env:GITHUB_WORKSPACE/out/native/Release" }
             Run 'Renderer pbuffer smoke' { java -cp out/jni-test com.vibetoon.desktop.NativeSmoke "$env:GITHUB_WORKSPACE/out/native/Release" --renderer }
             Run 'Gradle desktop assemble' { .\gradlew.bat :desktop:assemble --no-daemon }
-            Note 'RESULT: build, policy, JNI and pbuffer smoke passed; visual and physical GPU tests NOT performed.'
+            Run 'Compose triangle and renderer smoke' { .\gradlew.bat :desktop:triangleComposeSmoke :desktop:rendererComposeSmoke --no-daemon }
+            Note 'RESULT: build, policy, JNI, pbuffer and Compose process smokes passed; visual, actual DPI and physical GPU tests NOT performed.'
           } catch { Note "RESULT: NOT PASSED: $($_.Exception.Message)"; throw }
       - name: Publish detailed result
         if: always()
