@@ -14,6 +14,8 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import javax.swing.SwingUtilities
 import kotlin.system.exitProcess
 
@@ -40,8 +42,9 @@ fun main(args: Array<String>) = application {
                 state.size = androidx.compose.ui.unit.DpSize(800.dp, 600.dp)
                 delay(3000)
                 check(preview.lastError == null && preview.framesCompleted > before) { "Preview resize failed: ${preview.lastError}" }
-                SwingUtilities.invokeAndWait { preview.setPlaying(false); preview.close() }
-                check(preview.awaitClosed(10000) && preview.lastError == null) { "Triangle close failed: ${preview.lastError}" }
+                preview.setPlaying(false); preview.close()
+                val closed = withContext(Dispatchers.IO) { preview.awaitClosed(10000) }
+                check(closed && preview.lastError == null) { "Triangle close failed: ${preview.lastError}" }
                 println("Compose ${if (triangle) "triangle animation" else "renderer idle"}/resize/close smoke OK; visual output and actual DPI not verified")
                 exitProcess(0)
             } catch (e: Throwable) { e.printStackTrace(); exitProcess(1) }
