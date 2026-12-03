@@ -1,7 +1,7 @@
 # S0-11: ANGLE smoke build
 
 - **Дата проверки:** 2026-12-03 UTC.
-- **Статус: Windows-проверка запущена, результат ещё не получен; gate S1 не подтверждён.**
+- **Статус: ANGLE собран на Windows; полный smoke-тест не пройден, повторная проверка запускается; gate S1 не подтверждён.**
 - **Среда фактической проверки:** Linux x86_64 (`uname -a`: `Linux e2b.local 6.1.158+ #1 SMP PREEMPT_DYNAMIC Mon May 11 18:48:24 UTC 2026 x86_64 GNU/Linux`). Нет `cmake`, `cl.exe`, `powershell.exe`, `pwsh`, `cmd.exe` или Wine в PATH.
 - **vcpkg baseline:** `aa51188912cc6622d21fef9663697914f94e2855` — полный `git clone --no-checkout`, затем checkout выполнены в `/tmp/vibetoon-s0-11-vcpkg`; `git rev-parse HEAD` вернул точный baseline. Этот временный каталог не является артефактом репозитория и может не сохраниться.
 - **ANGLE порт на baseline:** `chromium_7258`, port-version 3; commit `d9fc4a372074b1079c193c422fc4a180e79b6636` подтверждён по `ports/angle/portfile.cmake`. Сам ANGLE не загружался и не собирался.
@@ -10,9 +10,13 @@
 
 ## GitHub Actions — 2026-12-03
 
-[Запуск полного smoke-теста](https://github.com/gladok1123/VibeToonPcPort/actions/runs/47083210455) выполняется на `windows-2022`; его итог и вывод `angle_smoke.exe` на момент записи ещё неизвестны. Workflow — `.github/workflows/s0-11-angle-smoke.yml`; полный вывод и диагностические логи сохраняются в артефакт `s0-11-result`, если workflow дойдёт до этапа загрузки.
+[Запуск полного smoke-теста](https://github.com/gladok1123/VibeToonPcPort/actions/runs/47083210455) на `windows-2022` завершился **ошибкой** за 14 минут 36 секунд, не по таймауту. Подтверждены baseline `aa51188912cc6622d21fef9663697914f94e2855`, ANGLE `chromium_7258#3`, commit `d9fc4a372074b1079c193c422fc4a180e79b6636`, успешный `vcpkg install angle:x64-windows` (11 минут), наличие обеих DLL и успешный CMake configure с `find_package`.
 
-Предыдущие попытки завершились до vcpkg из-за ошибки кавычек при запуске `VsDevCmd` в самом workflow (например, [47083097930](https://github.com/gladok1123/VibeToonPcPort/actions/runs/47083097930)); это не ошибка ANGLE. На этом runner обнаружены Windows `10.0.20348`, CMake `3.31.6` и Visual Studio 2022 Enterprise. В том запуске Java по умолчанию была 8; последующая версия workflow явно выбирает `JAVA_HOME_17_X64`. Результаты нового запуска ещё не проверены.
+CMake build не прошёл: `main.cpp(1,10): error C1083: Cannot open include file: 'EGL/egl.h': No such file or directory`. `angle_smoke.exe` не создан и не запускался; загрузка DLL и EGL не проверялись. Добавлено явное определение каталога заголовков Khronos registry, установленных зависимостями vcpkg; это исправление требует повторной проверки. MSVC `19.44.35230`, SDK `10.0.26100.0`, CMake `3.31.6`, JDK `17.0.21.1`.
+
+ Workflow — `.github/workflows/s0-11-angle-smoke.yml`; полный вывод и диагностические логи сохраняются в артефакт `s0-11-result`, если workflow дойдёт до этапа загрузки.
+
+Предыдущие попытки завершились до vcpkg из-за ошибки кавычек при запуске `VsDevCmd` в самом workflow (например, [47083097930](https://github.com/gladok1123/VibeToonPcPort/actions/runs/47083097930)); это не ошибка ANGLE. На этом runner обнаружены Windows `10.0.20348`, CMake `3.31.6` и Visual Studio 2022 Enterprise. В том запуске Java по умолчанию была 8; последующая версия workflow явно выбирает `JAVA_HOME_17_X64`.
 
 Пользователь разрешил условное исключение для S1, если сборка ANGLE и DLL подтверждены, но `eglGetDisplay` не работает в CI; до подтверждения этих условий исключение не применяется. Отсутствие EGL на CI само по себе не доказывает отсутствие GPU или причину сбоя, а физическая GPU-проверка остаётся незавершённой и должна быть выполнена до S4. Начало S1 требует отдельного задания владельца.
 
