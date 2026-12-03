@@ -46,12 +46,24 @@ jobs:
             Note "WINDOWS: $([System.Runtime.InteropServices.RuntimeInformation]::OSDescription)"
             Note "ARCH: $([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)"
             Run 'cmake version' { cmake --version }
+            if (!$env:JAVA_HOME_17_X64 -or !(Test-Path (Join-Path $env:JAVA_HOME_17_X64 'bin/java.exe'))) { throw 'JDK 17 x64 unavailable' }
+            $env:JAVA_HOME = $env:JAVA_HOME_17_X64
+            $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
             Run 'java version' { java -version }
             $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
             $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
             if ($LASTEXITCODE -ne 0 -or !$vs) { throw 'Visual Studio with MSVC not found' }
             Note "VS: $vs"
-            Run 'MSVC and Windows SDK' { cmd.exe /d /v:on /s /c "`"call `"`"$vs\Common7\Tools\VsDevCmd.bat`"`" -arch=x64 -host_arch=x64 >nul && cl /? && echo WindowsSDKVersion=!WindowsSDKVersion!`"" }
+            $probe = Join-Path $env:RUNNER_TEMP 's0-11-msvc-probe.cmd'
+            @(
+              '@echo off'
+              "call `"$vs\Common7\Tools\VsDevCmd.bat`" -arch=x64 -host_arch=x64 >nul"
+              'if errorlevel 1 exit /b %errorlevel%'
+              'cl /?'
+              'if errorlevel 1 exit /b %errorlevel%'
+              'echo WindowsSDKVersion=%WindowsSDKVersion%'
+            ) | Set-Content -Path $probe -Encoding ascii
+            Run 'MSVC and Windows SDK' { cmd.exe /d /c $probe }
             Run 'clone vcpkg' { git clone --no-checkout https://github.com/microsoft/vcpkg.git $vcpkg }
             Run 'checkout baseline' { git -C $vcpkg checkout --detach $baseline }
             $head = (git -C $vcpkg rev-parse HEAD).Trim()
