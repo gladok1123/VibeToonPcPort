@@ -26,6 +26,7 @@ object NativeSmoke {
     external fun removePointerAdapter(cookie: Long)
     external fun probePointerAdapter(cookie: Long): Boolean
     external fun pointerAdapterRegistered(cookie: Long): Boolean
+    external fun pointerDestroyDuringInstallForSmoke(receiver: RendererPreview): Boolean
     external fun injectContextLossForSmoke(host: Long)
     external fun closeHost(host: Long)
 }

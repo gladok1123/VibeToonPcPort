@@ -96,6 +96,9 @@ fun main(args: Array<String>) = application {
                     while (preview.pointerStatusCount <= beforeRemove && attempts++ < 100) delay(100)
                     check(preview.pointerStatusCount > beforeRemove && !preview.pointerInstalled) { "HWND subclass removal was not acknowledged" }
                     val raceReceiver = RendererPreview()
+                    check(withContext(Dispatchers.IO) { NativeSmoke.pointerDestroyDuringInstallForSmoke(raceReceiver) }) {
+                        "Window destruction during pending subclass installation failed"
+                    }
                     val cookies = mutableListOf<Long>()
                     repeat(16) { i ->
                         val window = java.awt.Frame("Pointer lifecycle smoke")
@@ -110,7 +113,7 @@ fun main(args: Array<String>) = application {
                     while (cookies.any { NativeSmoke.pointerAdapterRegistered(it) } && attempts++ < 100) delay(100)
                     check(cookies.none { NativeSmoke.pointerAdapterRegistered(it) }) { "Pointer adapter remained registered after window disposal" }
                     raceReceiver.close()
-                    println("PSD selection, HWND install/destroy race, synthetic injected loss recovery and pointer/mouse drawFrame smoke OK; no real pointer or device loss verified")
+                    println("PSD selection, deterministic pending HWND destroy and install/destroy stress, synthetic injected loss recovery and pointer/mouse drawFrame smoke OK; no real pointer or device loss verified")
                 }
                 val before = preview.framesCompleted
                 state.size = androidx.compose.ui.unit.DpSize(800.dp, 600.dp)

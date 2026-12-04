@@ -8,13 +8,15 @@
 #include <cstdio>
 #include <mutex>
 #include <memory>
+#include <future>
+#include <thread>
 #include <unordered_map>
 #include "desktop/PointerPolicy.h"
 
 namespace {
 struct Adapter {
     HWND hwnd; JavaVM* vm; jobject receiver; jmethodID eventMethod; jmethodID statusMethod;
-    HHOOK hook = nullptr, destroyHook = nullptr; uintptr_t cookie = 0; bool installed = false;
+    HHOOK hook = nullptr, destroyHook = nullptr; uintptr_t cookie = 0; bool installed = false, destroyBeforeInstallForSmoke = false;
     UINT32 active = 0; bool hasActive = false; int kind = 0, eraser = 0;
     float x = 0, y = 0, pressure = 1, tiltX = 0, tiltY = 0;
 };
@@ -124,6 +126,12 @@ LRESULT CALLBACK installHook(int code, WPARAM wp, LPARAM lp) {
         std::shared_ptr<Adapter> a;
         { std::lock_guard<std::mutex> lock(mutex); auto it = adapters.find(m->hwnd); if (it != adapters.end()) a = it->second; }
         if (a && !a->installed && m->message == controlMessage() && m->wParam == 1 && static_cast<uintptr_t>(m->lParam) == a->cookie) {
+            if (a->destroyBeforeInstallForSmoke) {
+                // Deterministic test of WM_NCDESTROY while the install hook holds a reference.
+                DestroyWindow(a->hwnd);
+                PostQuitMessage(0);
+                return CallNextHookEx(nullptr, code, wp, lp);
+            }
             const bool ok = IsWindow(a->hwnd) && GetPropW(a->hwnd, kOwnerProperty) == reinterpret_cast<HANDLE>(a->cookie) &&
                 SetWindowSubclass(a->hwnd, subclass, 1, reinterpret_cast<DWORD_PTR>(a.get())) != FALSE;
             a->installed = ok;
@@ -152,30 +160,14 @@ LRESULT CALLBACK pendingDestroyHook(int code, WPARAM wp, LPARAM lp) {
 void fail(JNIEnv* env, const char* text) {
     jclass cls = env->FindClass("java/lang/IllegalStateException"); if (cls) env->ThrowNew(cls, text);
 }
-}
-
-extern "C" JNIEXPORT jlong JNICALL Java_com_vibetoon_desktop_NativeSmoke_installPointerAdapter(JNIEnv* env, jobject, jobject component, jobject receiver) {
-    JAWT awt{}; awt.version = JAWT_VERSION_1_4;
-    if (!JAWT_GetAWT(env, &awt)) { fail(env, "JAWT unavailable"); return 0; }
-    JAWT_DrawingSurface* surface = awt.GetDrawingSurface(env, component);
-    if (!surface) { fail(env, "No heavyweight drawing surface"); return 0; }
-    struct SurfaceGuard {
-        JAWT* awt; JAWT_DrawingSurface* surface; bool locked = false;
-        ~SurfaceGuard() { if (locked) surface->Unlock(surface); awt->FreeDrawingSurface(surface); }
-    } guard{&awt, surface};
-    HWND hwnd = nullptr;
-    guard.locked = !(surface->Lock(surface) & JAWT_LOCK_ERROR);
-    if (guard.locked) {
-        JAWT_DrawingSurfaceInfo* info = surface->GetDrawingSurfaceInfo(surface);
-        if (info) { hwnd = static_cast<JAWT_Win32DrawingSurfaceInfo*>(info->platformInfo)->hwnd; surface->FreeDrawingSurfaceInfo(info); }
-    }
-    if (!hwnd || !IsWindow(hwnd) || !controlMessage()) { fail(env, "No valid canvas HWND"); return 0; }
+jlong scheduleAdapter(JNIEnv* env, HWND hwnd, jobject receiver, bool destroyForSmoke) {
+    if (!hwnd || !IsWindow(hwnd) || !controlMessage()) { fail(env, "No valid HWND"); return 0; }
     jclass cls = env->GetObjectClass(receiver);
     jmethodID event = env->GetMethodID(cls, "onNativePointer", "(IIIIFFFFF)V");
     jmethodID result = env->GetMethodID(cls, "onNativePointerStatus", "(Z)V");
     env->DeleteLocalRef(cls);
     if (!event || !result) return 0;
-    auto a = std::make_shared<Adapter>(); a->hwnd = hwnd; a->eventMethod = event; a->statusMethod = result;
+    auto a = std::make_shared<Adapter>(); a->hwnd = hwnd; a->eventMethod = event; a->statusMethod = result; a->destroyBeforeInstallForSmoke = destroyForSmoke;
     env->GetJavaVM(&a->vm); a->receiver = env->NewGlobalRef(receiver); a->cookie = nextCookie.fetch_add(1);
     if (!a->receiver) return 0;
     const uintptr_t cookie = a->cookie;
@@ -204,6 +196,27 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_vibetoon_desktop_NativeSmoke_install
     std::fprintf(stderr, "Pointer adapter: scheduled on window thread %lu\n", thread);
     return static_cast<jlong>(cookie);
 }
+
+}
+
+extern "C" JNIEXPORT jlong JNICALL Java_com_vibetoon_desktop_NativeSmoke_installPointerAdapter(JNIEnv* env, jobject, jobject component, jobject receiver) {
+    JAWT awt{}; awt.version = JAWT_VERSION_1_4;
+    if (!JAWT_GetAWT(env, &awt)) { fail(env, "JAWT unavailable"); return 0; }
+    JAWT_DrawingSurface* surface = awt.GetDrawingSurface(env, component);
+    if (!surface) { fail(env, "No heavyweight drawing surface"); return 0; }
+    struct SurfaceGuard {
+        JAWT* awt; JAWT_DrawingSurface* surface; bool locked = false;
+        ~SurfaceGuard() { if (locked) surface->Unlock(surface); awt->FreeDrawingSurface(surface); }
+    } guard{&awt, surface};
+    HWND hwnd = nullptr;
+    guard.locked = !(surface->Lock(surface) & JAWT_LOCK_ERROR);
+    if (guard.locked) {
+        JAWT_DrawingSurfaceInfo* info = surface->GetDrawingSurfaceInfo(surface);
+        if (info) { hwnd = static_cast<JAWT_Win32DrawingSurfaceInfo*>(info->platformInfo)->hwnd; surface->FreeDrawingSurfaceInfo(info); }
+    }
+    return scheduleAdapter(env, hwnd, receiver, false);
+}
+
 extern "C" JNIEXPORT void JNICALL Java_com_vibetoon_desktop_NativeSmoke_removePointerAdapter(JNIEnv*, jobject, jlong cookie) {
     std::lock_guard<std::mutex> lock(mutex);
     for (const auto& item : adapters) if (item.second->cookie == static_cast<uintptr_t>(cookie)) {
@@ -224,4 +237,31 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_vibetoon_desktop_NativeSmoke_poin
     std::lock_guard<std::mutex> lock(mutex);
     for (const auto& item : adapters) if (item.second->cookie == static_cast<uintptr_t>(cookie)) return JNI_TRUE;
     return JNI_FALSE;
+}
+
+// Creates an ordinary test HWND on its own thread, then forces destruction in the
+// install hook before SetWindowSubclass. No physical pen and no AWT peer is faked.
+extern "C" JNIEXPORT jboolean JNICALL Java_com_vibetoon_desktop_NativeSmoke_pointerDestroyDuringInstallForSmoke(JNIEnv* env, jobject, jobject receiver) {
+    std::promise<HWND> ready; auto future = ready.get_future();
+    std::thread owner([p = std::move(ready)]() mutable {
+        HWND hwnd = CreateWindowExW(0, L"STATIC", L"pointer-race", WS_OVERLAPPED, 0, 0, 10, 10, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+        p.set_value(hwnd);
+        if (!hwnd) return;
+        MSG msg; while (GetMessageW(&msg, nullptr, 0, 0) > 0) { TranslateMessage(&msg); DispatchMessageW(&msg); }
+        if (IsWindow(hwnd)) DestroyWindow(hwnd);
+    });
+    const HWND hwnd = future.get();
+    if (!hwnd) { owner.join(); return JNI_FALSE; }
+    const DWORD tid = GetWindowThreadProcessId(hwnd, nullptr);
+    const jlong cookie = scheduleAdapter(env, hwnd, receiver, true);
+    if (!cookie) PostThreadMessageW(tid, WM_QUIT, 0, 0);
+    // An unexpectedly stuck hook must not hang the whole Windows CI job forever.
+    if (WaitForSingleObject(owner.native_handle(), 10000) != WAIT_OBJECT_0) {
+        PostThreadMessageW(tid, WM_QUIT, 0, 0); owner.detach(); return JNI_FALSE;
+    }
+    owner.join();
+    if (!cookie) return JNI_FALSE;
+    std::lock_guard<std::mutex> lock(mutex);
+    for (const auto& item : adapters) if (item.second->cookie == static_cast<uintptr_t>(cookie)) return JNI_FALSE;
+    return !IsWindow(hwnd) ? JNI_TRUE : JNI_FALSE;
 }
