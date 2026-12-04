@@ -27,3 +27,8 @@ This inventory is incomplete and is not a release-ready licensing audit.
    runtime/build dependencies - identification and license/notice review
    remain open. Do not assume this list is exhaustive or sufficient for a
    release. Include applicable license texts and notices before distribution.
+
+5. psd-tools 1.10.13 - optional fixture metadata generation tool (not bundled).
+   License: MIT (package metadata and LICENSE). Its transitive dependencies
+   require separate license review if distributed; generated metadata is not a
+   substitute for a Photoshop/Photopea or human validation.

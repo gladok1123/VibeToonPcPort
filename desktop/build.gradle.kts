@@ -4,7 +4,10 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-dependencies { implementation(compose.desktop.currentOs) }
+dependencies {
+    implementation(compose.desktop.currentOs)
+    testImplementation(kotlin("test"))
+}
 kotlin { jvmToolchain(17) }
 compose.desktop { application { mainClass = "com.vibetoon.desktop.MainKt" } }
 
