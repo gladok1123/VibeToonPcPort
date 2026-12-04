@@ -21,6 +21,7 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
     private var dirty = false
     private var failed = false
     private var playing = true
+    private val layerState = DesktopLayerState() // worker only; no native resources
     private var host = 0L // worker only
     private var hostWidth = 0
     private var hostHeight = 0
@@ -70,7 +71,7 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
                 if (host == 0L) {
                     host = if (triangle) NativeSmoke.createTriangleHost(pixelWidth, pixelHeight) else NativeSmoke.createHost(pixelWidth, pixelHeight)
                     hostWidth = pixelWidth; hostHeight = pixelHeight
-                    if (psdPath != null) loadPsdLayer(host, psdPath, layerIndex)
+                    if (psdPath != null) loadPsdLayer(host, psdPath, layerIndex, layerState)
                 } else if (hostWidth != pixelWidth || hostHeight != pixelHeight) {
                     NativeSmoke.resizeHost(host, pixelWidth, pixelHeight)
                     hostWidth = pixelWidth; hostHeight = pixelHeight
@@ -123,7 +124,7 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
         worker.execute {
             try { if (host != 0L) { NativeSmoke.closeHost(host); host = 0L } }
             catch (e: Throwable) { lastError = "close: ${e.message}" }
-            finally { closedLatch.countDown() }
+            finally { layerState.close(); closedLatch.countDown() }
         }
         worker.shutdown()
     }

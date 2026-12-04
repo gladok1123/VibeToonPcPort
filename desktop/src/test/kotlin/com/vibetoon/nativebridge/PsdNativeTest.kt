@@ -1,5 +1,6 @@
 package com.vibetoon.nativebridge
 
+import com.vibetoon.desktop.DesktopLayerState
 import java.io.File
 import java.nio.ByteBuffer
 import java.security.MessageDigest
@@ -18,6 +19,16 @@ class PsdNativeTest {
             assertEquals(64, PsdNative.nativeGetLayerCount(handle))
             val index = (0 until 64).first { PsdNative.nativeGetLayerInfo(handle, it).name == "Слой 00 🎨" }
             val info = PsdNative.nativeGetLayerInfo(handle, index)
+            val state = DesktopLayerState()
+            val records = (0 until 64).map { PsdNative.nativeGetLayerInfo(handle, it) }
+            assertTrue(state.open(fixture.absolutePath, records))
+            assertTrue(state.selectPhysicalIndex(index))
+            assertEquals(index, state.selectedIndex)
+            assertEquals("Слой 00 🎨", state.selectedLayer?.name)
+            assertTrue(state.selectPhysicalIndex((0 until 64).first { records[it].name == "Слой 01 🎨" }))
+            assertEquals("Слой 01 🎨", state.selectedLayer?.name)
+            assertTrue(state.selectPhysicalIndex(index))
+            state.close()
             assertEquals("mul ", info.blendMode)
             assertEquals(16, info.width); assertEquals(12, info.height)
             val out = ByteBuffer.allocateDirect(768)
