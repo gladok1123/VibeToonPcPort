@@ -17,6 +17,7 @@ compose.desktop { application {
         packageName = "VibeToonPreview"
         packageVersion = "0.1.0"
         includeAllModules = true
+        windows { console = true }
         appResourcesRootDir.set(project.layout.buildDirectory.dir("package-resources"))
     }
 } }

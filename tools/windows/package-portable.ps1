@@ -5,28 +5,50 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 Set-Location $root
-$native = (Resolve-Path $NativeDir).Path
-$angle = (Resolve-Path $AngleDir).Path
-$resources = Join-Path $root 'desktop/build/package-resources/common'
-New-Item -ItemType Directory -Force $resources | Out-Null
-foreach ($dll in @('vibetoon_native.dll', 'libEGL.dll', 'libGLESv2.dll')) {
-    $src = Join-Path $native $dll
-    if (!(Test-Path $src)) { throw "Missing $src" }
-    Copy-Item $src (Join-Path $resources $dll) -Force
+$native = (Resolve-Path -LiteralPath $NativeDir).Path
+$angle = (Resolve-Path -LiteralPath $AngleDir).Path
+$inputs = [ordered]@{
+    'vibetoon_native.dll' = (Join-Path $native 'vibetoon_native.dll')
+    'libEGL.dll' = (Join-Path $native 'libEGL.dll')
+    'libGLESv2.dll' = (Join-Path $native 'libGLESv2.dll')
+    'LICENSE' = (Join-Path $root 'LICENSE')
+    'THIRD_PARTY_NOTICES.txt' = (Join-Path $root 'THIRD_PARTY_NOTICES.txt')
+    'licenses/ANGLE.txt' = (Join-Path $angle 'share/angle/copyright')
+    'licenses/PSD-SDK.txt' = (Join-Path $root 'app/src/main/cpp/third_party/psd_sdk/LICENSE')
+    'licenses/JCodec.txt' = (Join-Path $root 'desktop/src/main/resources/licenses/jcodec/LICENSE')
+    'licenses/Apache-2.0.txt' = (Join-Path $root 'desktop/src/main/resources/licenses/apache-2.0/LICENSE')
+    'licenses/Catppuccin.txt' = (Join-Path $root 'desktop/src/main/resources/assets/catppuccin/LICENSE')
+    'licenses/Tabler.txt' = (Join-Path $root 'desktop/src/main/resources/assets/tabler/LICENSE')
 }
+foreach ($item in $inputs.GetEnumerator()) {
+    if (!(Test-Path -LiteralPath $item.Value -PathType Leaf) -or (Get-Item -LiteralPath $item.Value).Length -eq 0) { throw "Missing or empty input: $($item.Value)" }
+}
+# Delete only these explicitly named generated directories, avoiding stale files from previous builds.
+$resourcesRoot = (Join-Path $root 'desktop/build/package-resources')
+$app = (Join-Path $root 'desktop/build/compose/binaries/main/app/VibeToonPreview')
+foreach ($generated in @($resourcesRoot, $app)) {
+    if (Test-Path -LiteralPath $generated) { Remove-Item -LiteralPath $generated -Recurse -Force }
+}
+$resources = (Join-Path $resourcesRoot 'common')
+New-Item -ItemType Directory -Force $resources | Out-Null
+foreach ($dll in @('vibetoon_native.dll', 'libEGL.dll', 'libGLESv2.dll')) { Copy-Item -LiteralPath $inputs[$dll] -Destination (Join-Path $resources $dll) }
 & .\gradlew.bat :desktop:createDistributable --no-daemon
 if ($LASTEXITCODE -ne 0) { throw "createDistributable failed: $LASTEXITCODE" }
-$app = Join-Path $root 'desktop/build/compose/binaries/main/app/VibeToonPreview'
-$exe = Join-Path $app 'VibeToonPreview.exe'
-if (!(Test-Path $exe)) { throw "Missing $exe" }
-# Windows dependency search finds ANGLE beside the executable; JNI is loaded from resources.
-Copy-Item (Join-Path $native 'libEGL.dll') $app -Force
-Copy-Item (Join-Path $native 'libGLESv2.dll') $app -Force
-Copy-Item LICENSE,THIRD_PARTY_NOTICES.txt $app -Force
-$licenses = Join-Path $app 'licenses'; New-Item -ItemType Directory -Force $licenses | Out-Null
-Copy-Item (Join-Path $angle 'share/angle/copyright') (Join-Path $licenses 'ANGLE.txt') -Force
-Copy-Item 'app/src/main/cpp/third_party/psd_sdk/LICENSE' (Join-Path $licenses 'PSD-SDK.txt') -Force
-Copy-Item 'desktop/src/main/resources/licenses/jcodec/LICENSE' (Join-Path $licenses 'JCodec.txt') -Force
-Copy-Item 'desktop/src/main/resources/assets/catppuccin/LICENSE' (Join-Path $licenses 'Catppuccin.txt') -Force
-Copy-Item 'desktop/src/main/resources/assets/tabler/LICENSE' (Join-Path $licenses 'Tabler.txt') -Force
+$exe = (Join-Path $app 'VibeToonPreview.exe')
+if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Missing $exe" }
+if (!(Test-Path -LiteralPath (Join-Path $app 'runtime/bin/java.dll') -PathType Leaf)) { throw 'Bundled JVM missing' }
+if (!(Get-ChildItem -LiteralPath $app -Recurse -Filter 'vibetoon_native.dll' -File)) { throw 'Bundled JNI DLL missing' }
+foreach ($name in @('libEGL.dll', 'libGLESv2.dll', 'LICENSE', 'THIRD_PARTY_NOTICES.txt')) { Copy-Item -LiteralPath $inputs[$name] -Destination (Join-Path $app $name) -Force }
+$licenses = Join-Path $app 'licenses'
+New-Item -ItemType Directory -Force $licenses | Out-Null
+foreach ($name in @('licenses/ANGLE.txt', 'licenses/PSD-SDK.txt', 'licenses/JCodec.txt', 'licenses/Apache-2.0.txt', 'licenses/Catppuccin.txt', 'licenses/Tabler.txt')) {
+    Copy-Item -LiteralPath $inputs[$name] -Destination (Join-Path $app $name) -Force
+}
+# Sorted relative inventory verifies contents; it does not claim byte-for-byte reproducible JVM builds.
+$manifest = (Join-Path $app 'SHA256SUMS.txt')
+$lines = Get-ChildItem -LiteralPath $app -Recurse -File | Sort-Object FullName | ForEach-Object {
+    $relative = $_.FullName.Substring($app.Length + 1).Replace('\', '/')
+    "{0}  {1}" -f (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $relative
+}
+[IO.File]::WriteAllLines($manifest, [string[]]$lines, [Text.UTF8Encoding]::new($false))
 Write-Host "Experimental portable application image: $app (not a release licensing audit)"

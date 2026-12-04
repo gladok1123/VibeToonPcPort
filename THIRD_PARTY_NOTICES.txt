@@ -51,3 +51,10 @@ This inventory is incomplete and is not a release-ready licensing audit.
 9. JCodec 0.2.3 - pure Java QuickTime container muxing.
    Copyright 2008-2017 JCodecProject. BSD 2-Clause; full text:
    desktop/src/main/resources/licenses/jcodec/LICENSE
+   JCodec v0.2.3 source includes org/jcodec/common/Preconditions.java,
+   Copyright (C) 2007 The Guava Authors, under Apache License 2.0; the license
+   text is in desktop/src/main/resources/licenses/apache-2.0/LICENSE.
+   The upstream 0.2.3 POM declares com.google.code.findbugs:jsr305:3.0.2;
+   verify the resolved runtime artifact, its exact license and any required
+   notices before distribution. This is not a complete JCodec source or
+   transitive dependency audit.

@@ -1,0 +1,89 @@
+package com.vibetoon.desktop.export
+
+import java.awt.image.BufferedImage
+import java.io.ByteArrayInputStream
+import java.nio.file.Files
+import javax.imageio.ImageIO
+import org.jcodec.common.io.NIOUtils
+import org.jcodec.containers.mp4.demuxer.MP4Demuxer
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+class ExportEdgeTest {
+    private fun frame(color: Int, w: Int = 2, h: Int = 2) = BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB).apply {
+        for (y in 0 until h) for (x in 0 until w) setRGB(x, y, color)
+    }
+    @Test fun invalidArgumentsAndOutputs() {
+        val dir = Files.createTempDirectory("export-edge")
+        try {
+            val f = frame(0xff000000.toInt())
+            val cases = listOf(
+                Triple(emptyList(), 10, dir.resolve("empty.zip")),
+                Triple(listOf(f), 0, dir.resolve("zero.zip")),
+                Triple(listOf(f), 61, dir.resolve("fast.zip")),
+                Triple(listOf(f, frame(0, 3)), 10, dir.resolve("sizes.zip")),
+                Triple(List(301) { f }, 10, dir.resolve("many.zip")),
+                Triple(listOf(frame(0, 4097, 1)), 10, dir.resolve("wide.zip")),
+                Triple(listOf(f), 10, dir.resolve("wrong.png")),
+                Triple(listOf(f), 10, dir.resolve("absent/out.zip")),
+                Triple(listOf(f), 10, dir.resolve("directory.zip"))
+            )
+            Files.createDirectory(dir.resolve("directory.zip"))
+            for ((frames, fps, target) in cases) assertIs<ExportResult.Failure>(FrameExporter.export(frames, fps, ExportFormat.ZIP, target), target.toString())
+            val parentFile = dir.resolve("parent"); Files.writeString(parentFile, "keep")
+            assertIs<ExportResult.Failure>(FrameExporter.export(listOf(f), 10, ExportFormat.PNG, parentFile.resolve("out.png")))
+            assertEquals("keep", Files.readString(parentFile))
+            assertTrue(Files.list(dir).use { stream -> stream.noneMatch { it.fileName.toString().startsWith(".vibetoon-export-") } })
+            assertEquals(2, exportCli(arrayOf("--export-isolated=png", "--psd=x", "--layer=-5", "--out=y.png")))
+            assertEquals(2, exportCli(arrayOf("--export-isolated=mp4", "--psd=x", "--layer=first", "--out=y.mp4")))
+            assertEquals(2, exportCli(arrayOf("--export-isolated=png", "--psd=x", "--layer=first")))
+        } finally { dir.toFile().deleteRecursively() }
+    }
+    @Test fun gifTransparencyAndTiming() {
+        val dir = Files.createTempDirectory("gif-edge")
+        try {
+            val frame = frame(0xffff0000.toInt()); frame.setRGB(0, 0, 0x00000000)
+            val out = dir.resolve("alpha.gif")
+            assertIs<ExportResult.Success>(FrameExporter.export(listOf(frame, frame), 20, ExportFormat.GIF, out))
+            ImageIO.createImageInputStream(out.toFile()).use { input ->
+                val reader = ImageIO.getImageReadersByFormatName("gif").next()
+                try {
+                    reader.input = input
+                    assertEquals(0, reader.read(0).getRGB(0, 0) ushr 24)
+                    assertEquals(255, reader.read(0).getRGB(1, 1) ushr 24)
+                    for (i in 0..1) {
+                        val tree = reader.getImageMetadata(i).getAsTree("javax_imageio_gif_image_1.0")
+                        val node = (0 until tree.childNodes.length).map { tree.childNodes.item(it) }.first { it.nodeName == "GraphicControlExtension" }
+                        assertEquals("5", node.attributes.getNamedItem("delayTime").nodeValue)
+                        assertEquals("TRUE", node.attributes.getNamedItem("transparentColorFlag").nodeValue)
+                    }
+                } finally { reader.dispose() }
+            }
+            for (fps in listOf(3, 24, 60)) assertIs<ExportResult.Failure>(FrameExporter.export(listOf(frame), fps, ExportFormat.GIF, dir.resolve("invalid-$fps.gif")))
+        } finally { dir.toFile().deleteRecursively() }
+    }
+    @Test fun movBlackMatteAndTwentyFourFps() {
+        val dir = Files.createTempDirectory("mov-edge")
+        try {
+            val f = frame(0x80ff0000.toInt()); f.setRGB(0, 0, 0)
+            val path = dir.resolve("alpha.mov")
+            assertIs<ExportResult.Success>(FrameExporter.export(listOf(f, f), 24, ExportFormat.MOV, path))
+            NIOUtils.readableChannel(path.toFile()).use { channel ->
+                val track = assertNotNull(MP4Demuxer.createMP4Demuxer(channel).videoTrack)
+                for (i in 0..1) {
+                    val packet = assertNotNull(track.nextFrame())
+                    assertEquals(24, packet.timescale); assertEquals(1L, packet.duration); assertEquals(i.toLong(), packet.pts)
+                    val data = ByteArray(packet.data.remaining()); packet.data.get(data)
+                    val decoded = assertNotNull(ImageIO.read(ByteArrayInputStream(data)))
+                    assertEquals(0xff000000.toInt(), decoded.getRGB(0, 0))
+                    val red = decoded.getRGB(1, 1)
+                    assertEquals(255, red ushr 24); assertTrue((red ushr 16 and 255) in 127..128)
+                    assertEquals(0, red and 0xffff)
+                }
+            }
+        } finally { dir.toFile().deleteRecursively() }
+    }
+}
