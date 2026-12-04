@@ -49,3 +49,5 @@ Windows CI [47372783649](https://github.com/wsplrt/VibeToonPcPort/actions/runs/4
 
 
 Повтор [47385030819](https://github.com/wsplrt/VibeToonPcPort/actions/runs/47385030819) на `42d44ee` — **failure**: subclass был успешно установлен на Canvas HWND, но Windows не принял попытку `PostMessage(WM_POINTERDOWN)` для тестового probe. Probe изменён на доставку через `SendMessage` из управляющего сообщения, обрабатываемого на потоке окна; реальное перо это не имитирует.
+
+[47388792146](https://github.com/wsplrt/VibeToonPcPort/actions/runs/47388792146) на `538bb24` — **success**: сборка Windows, C++ PointerPolicy и JVM тесты; установлены настоящий Canvas HWND subclass и недействительный `WM_POINTERDOWN` probe (вход в оконную процедуру), программный callback pen/eraser и mouse привели к изменениям `drawFrame()`. Это не доказывает валидный `POINTER_PEN_INFO` или настоящую доставку от устройства; логи показывают Microsoft Basic Render Driver/D3D11, а не физический GPU. После этого в код добавлено наблюдение за `WM_NCDESTROY` во время ожидающей установки и явная проверка подтверждения снятия subclass; для этих изменений нужна отдельная проверка CI.

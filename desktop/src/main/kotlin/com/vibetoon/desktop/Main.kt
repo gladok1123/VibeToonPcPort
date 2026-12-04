@@ -79,7 +79,12 @@ fun main(args: Array<String>) = application {
                     attempts = 0
                     while (preview.frameSignature == afterMouse && attempts++ < 100) delay(100)
                     check(preview.frameSignature != afterMouse) { "Synthetic native pen route failed: ${preview.latestLayerPanel.error}" }
-                    println("PSD selection, HWND invalid-pointer probe, synthetic pen eraser and mouse/drawFrame smoke OK; no real pointer or composition verified")
+                    val beforeRemove = preview.pointerStatusCount
+                    preview.releasePointerForSmoke()
+                    attempts = 0
+                    while (preview.pointerStatusCount <= beforeRemove && attempts++ < 100) delay(100)
+                    check(preview.pointerStatusCount > beforeRemove && !preview.pointerInstalled) { "HWND subclass removal was not acknowledged" }
+                    println("PSD selection, HWND invalid-pointer probe/removal, synthetic pen eraser and mouse/drawFrame smoke OK; no real pointer or composition verified")
                 }
                 val before = preview.framesCompleted
                 state.size = androidx.compose.ui.unit.DpSize(800.dp, 600.dp)

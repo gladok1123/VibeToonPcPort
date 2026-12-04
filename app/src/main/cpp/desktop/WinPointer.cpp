@@ -13,7 +13,7 @@
 namespace {
 struct Adapter {
     HWND hwnd; JavaVM* vm; jobject receiver; jmethodID eventMethod; jmethodID statusMethod;
-    HHOOK hook = nullptr; uintptr_t cookie = 0; bool installed = false;
+    HHOOK hook = nullptr, destroyHook = nullptr; uintptr_t cookie = 0; bool installed = false;
     UINT32 active = 0; bool hasActive = false; int kind = 0, eraser = 0;
     float x = 0, y = 0, pressure = 1, tiltX = 0, tiltY = 0;
 };
@@ -44,6 +44,7 @@ void emit(Adapter* a, int phase) {
 void destroy(Adapter* a) {
     { std::lock_guard<std::mutex> lock(mutex); auto i = adapters.find(a->hwnd); if (i != adapters.end() && i->second == a) adapters.erase(i); }
     if (a->hook) { UnhookWindowsHookEx(a->hook); a->hook = nullptr; }
+    if (a->destroyHook) { UnhookWindowsHookEx(a->destroyHook); a->destroyHook = nullptr; }
     Env e(a->vm); if (e.env) e.env->DeleteGlobalRef(a->receiver);
     delete a;
 }
@@ -52,7 +53,7 @@ LRESULT CALLBACK subclass(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id
     if (msg == controlMessage() && wp == 2 && static_cast<uintptr_t>(lp) == a->cookie) {
         if (a->hasActive) { emit(a, 3); a->hasActive = false; }
         RemoveWindowSubclass(hwnd, subclass, id);
-        LRESULT result = DefSubclassProc(hwnd, msg, wp, lp); destroy(a); return result;
+        LRESULT result = DefSubclassProc(hwnd, msg, wp, lp); status(a, false); destroy(a); return result;
     }
     if (msg == controlMessage() && wp == 3 && static_cast<uintptr_t>(lp) == a->cookie) {
         // Reentrant delivery on owner thread: PostMessage cannot post restricted pointer messages.
@@ -113,11 +114,23 @@ LRESULT CALLBACK installHook(int code, WPARAM wp, LPARAM lp) {
             const bool ok = SetWindowSubclass(a->hwnd, subclass, 1, reinterpret_cast<DWORD_PTR>(a)) != FALSE;
             a->installed = ok;
             HHOOK h = a->hook; a->hook = nullptr; if (h) UnhookWindowsHookEx(h);
+            h = a->destroyHook; a->destroyHook = nullptr; if (h) UnhookWindowsHookEx(h);
             std::fprintf(stderr, "Pointer adapter: subclass install %s (error %lu)\n", ok ? "ok" : "failed", GetLastError());
             status(a, ok);
             if (!ok) destroy(a);
-        } else if (a && !a->installed && m->message == WM_NCDESTROY) {
-            status(a, false); destroy(a);
+        }
+    }
+    return CallNextHookEx(nullptr, code, wp, lp);
+}
+// WM_NCDESTROY is usually sent rather than posted. Watch it separately while
+// installation is pending so a disappearing Canvas cannot strand the hook/ref.
+LRESULT CALLBACK pendingDestroyHook(int code, WPARAM wp, LPARAM lp) {
+    if (code >= 0) {
+        auto* m = reinterpret_cast<CWPSTRUCT*>(lp);
+        if (m->message == WM_NCDESTROY) {
+            Adapter* a = nullptr;
+            { std::lock_guard<std::mutex> lock(mutex); auto it = adapters.find(m->hwnd); if (it != adapters.end()) a = it->second; }
+            if (a && !a->installed) { status(a, false); destroy(a); }
         }
     }
     return CallNextHookEx(nullptr, code, wp, lp);
@@ -148,12 +161,28 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_vibetoon_desktop_NativeSmoke_install
     auto* a = new Adapter{}; a->hwnd = hwnd; a->eventMethod = event; a->statusMethod = result;
     env->GetJavaVM(&a->vm); a->receiver = env->NewGlobalRef(receiver); a->cookie = nextCookie.fetch_add(1);
     if (!a->receiver) { delete a; return 0; }
-    { std::lock_guard<std::mutex> lock(mutex); if (adapters.count(hwnd)) { env->DeleteGlobalRef(a->receiver); delete a; fail(env, "Pointer adapter already installed"); return 0; } adapters[hwnd] = a; }
-    const DWORD thread = GetWindowThreadProcessId(hwnd, nullptr);
-    a->hook = SetWindowsHookExW(WH_GETMESSAGE, installHook, nullptr, thread);
-    const uintptr_t cookie = a->cookie; // The HWND thread may consume and free a as soon as it is posted.
-    if (!a->hook || !PostMessageW(hwnd, controlMessage(), 1, static_cast<LPARAM>(cookie))) {
-        destroy(a); fail(env, "Unable to schedule pointer subclass on HWND thread"); return 0;
+    const uintptr_t cookie = a->cookie;
+    DWORD thread = 0; bool scheduled = false, duplicate = false;
+    {
+        // Do not let either hook free a until setup has finished.
+        std::lock_guard<std::mutex> lock(mutex);
+        if (adapters.count(hwnd)) duplicate = true;
+        else {
+            adapters[hwnd] = a;
+            thread = GetWindowThreadProcessId(hwnd, nullptr);
+            if (thread) {
+                a->hook = SetWindowsHookExW(WH_GETMESSAGE, installHook, nullptr, thread);
+                a->destroyHook = SetWindowsHookExW(WH_CALLWNDPROC, pendingDestroyHook, nullptr, thread);
+                scheduled = a->hook && a->destroyHook && PostMessageW(hwnd, controlMessage(), 1, static_cast<LPARAM>(cookie));
+            }
+            if (!scheduled) adapters.erase(hwnd);
+        }
+    }
+    if (!scheduled) {
+        if (a->hook) UnhookWindowsHookEx(a->hook);
+        if (a->destroyHook) UnhookWindowsHookEx(a->destroyHook);
+        env->DeleteGlobalRef(a->receiver); delete a;
+        fail(env, duplicate ? "Pointer adapter already installed" : "Unable to schedule pointer subclass on HWND thread"); return 0;
     }
     std::fprintf(stderr, "Pointer adapter: scheduled on window thread %lu\n", thread);
     return static_cast<jlong>(cookie);

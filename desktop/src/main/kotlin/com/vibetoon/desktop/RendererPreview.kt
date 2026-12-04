@@ -173,6 +173,7 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
     }
 
     internal fun strokePending(): Boolean = mouseDown || finishingStroke || queuedPenEvents != 0
+    internal fun releasePointerForSmoke() = detachPointer()
     internal fun probePointer(): Boolean = pointerAdapter != 0L && NativeSmoke.probePointerAdapter(pointerAdapter)
     internal fun syntheticMouse(x: Int, y: Int) {
         canvas.dispatchEvent(MouseEvent(canvas, MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(), java.awt.event.InputEvent.BUTTON1_DOWN_MASK, x, y, 1, false, MouseEvent.BUTTON1))
