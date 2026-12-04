@@ -5,6 +5,7 @@
 #include <jawt_md.h>
 #include <jni.h>
 #include <atomic>
+#include <cstdio>
 #include <mutex>
 #include <unordered_map>
 #include "desktop/PointerPolicy.h"
@@ -101,13 +102,14 @@ LRESULT CALLBACK subclass(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id
 }
 LRESULT CALLBACK installHook(int code, WPARAM wp, LPARAM lp) {
     if (code >= 0) {
-        auto* m = reinterpret_cast<CWPSTRUCT*>(lp);
+        auto* m = reinterpret_cast<MSG*>(lp);
         Adapter* a = nullptr;
         { std::lock_guard<std::mutex> lock(mutex); auto it = adapters.find(m->hwnd); if (it != adapters.end()) a = it->second; }
         if (a && !a->installed && m->message == controlMessage() && m->wParam == 1 && static_cast<uintptr_t>(m->lParam) == a->cookie) {
             const bool ok = SetWindowSubclass(a->hwnd, subclass, 1, reinterpret_cast<DWORD_PTR>(a)) != FALSE;
             a->installed = ok;
             HHOOK h = a->hook; a->hook = nullptr; if (h) UnhookWindowsHookEx(h);
+            std::fprintf(stderr, "Pointer adapter: subclass install %s (error %lu)\n", ok ? "ok" : "failed", GetLastError());
             status(a, ok);
             if (!ok) destroy(a);
         } else if (a && !a->installed && m->message == WM_NCDESTROY) {
@@ -144,10 +146,11 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_vibetoon_desktop_NativeSmoke_install
     if (!a->receiver) { delete a; return 0; }
     { std::lock_guard<std::mutex> lock(mutex); if (adapters.count(hwnd)) { env->DeleteGlobalRef(a->receiver); delete a; fail(env, "Pointer adapter already installed"); return 0; } adapters[hwnd] = a; }
     const DWORD thread = GetWindowThreadProcessId(hwnd, nullptr);
-    a->hook = SetWindowsHookExW(WH_CALLWNDPROC, installHook, nullptr, thread);
+    a->hook = SetWindowsHookExW(WH_GETMESSAGE, installHook, nullptr, thread);
     if (!a->hook || !PostMessageW(hwnd, controlMessage(), 1, static_cast<LPARAM>(a->cookie))) {
         destroy(a); fail(env, "Unable to schedule pointer subclass on HWND thread"); return 0;
     }
+    std::fprintf(stderr, "Pointer adapter: scheduled on window thread %lu\n", thread);
     return static_cast<jlong>(a->cookie);
 }
 extern "C" JNIEXPORT void JNICALL Java_com_vibetoon_desktop_NativeSmoke_removePointerAdapter(JNIEnv*, jobject, jlong cookie) {
