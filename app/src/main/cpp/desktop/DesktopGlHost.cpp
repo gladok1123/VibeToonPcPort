@@ -83,6 +83,11 @@ bool DesktopGlHost::showLayer(int layerId, int width, int height, const unsigned
     return true;
 }
 
+int DesktopGlHost::replaceLayerChecked(int id, int width, int height, const unsigned char* rgba, std::string& error) {
+    if (!rendererInitialized_ || !makeCurrent(error)) return -99;
+    return renderer_->replaceTextureChecked(id, width, height, width, height, rgba);
+}
+
 bool DesktopGlHost::copyShaderVerified(std::string& error) {
     if (!rendererInitialized_ || !makeCurrent(error)) return false;
     return renderer_->desktopPaintUsesCopyShader();

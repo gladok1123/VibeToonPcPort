@@ -5,6 +5,10 @@ import java.awt.Color
 import java.awt.Graphics
 import java.awt.event.ComponentAdapter
 import java.awt.event.ComponentEvent
+import java.awt.event.MouseAdapter
+import java.awt.event.MouseEvent
+import java.awt.event.FocusAdapter
+import java.awt.event.FocusEvent
 import java.awt.image.BufferedImage
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -22,6 +26,13 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
     private var dirty = false
     private var failed = false
     private var playing = true
+    private var tool = StrokeTool.BRUSH // EDT only
+    private var mouseDown = false
+    private var finishingStroke = false
+    private var strokeTool = StrokeTool.BRUSH
+    private var lastPoint = 0f to 0f
+    private var queuedPenEvents = 0
+    private var workerStrokeFailed = false // worker only
     private val layerState = DesktopLayerState() // worker only; no native resources
     internal var onLayersChanged: ((LayerPanelState) -> Unit)? = null // EDT only
     @Volatile internal var latestLayerPanel = LayerPanelState()
@@ -32,6 +43,8 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
     private var frame: BufferedImage? = null
     private var message = "Starting ANGLE..."
     private val samples = ArrayDeque<Double>()
+    @Volatile internal var frameSignature = 0
+        private set
     @Volatile var framesCompleted = 0
         private set
     @Volatile var lastError: String? = null
@@ -43,10 +56,86 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
     init {
         background = awtColor("BackgroundNormal")
         addComponentListener(object : ComponentAdapter() {
-            override fun componentResized(e: ComponentEvent) = invalidateFrame()
+            override fun componentResized(e: ComponentEvent) { cancelMouseStroke(); invalidateFrame() }
             override fun componentShown(e: ComponentEvent) = invalidateFrame()
         })
-        addPropertyChangeListener("graphicsConfiguration") { invalidateFrame() }
+        addPropertyChangeListener("graphicsConfiguration") { cancelMouseStroke(); invalidateFrame() }
+        isFocusable = true
+        val mouse = object : MouseAdapter() {
+            override fun mousePressed(e: MouseEvent) {
+                if (e.button != MouseEvent.BUTTON1 || closed || failed || triangle || psdPath == null ||
+                    mouseDown || finishingStroke || latestLayerPanel.selecting) return
+                val point = pointForMouse(e) ?: return
+                val layer = latestLayerPanel.selectedIndex?.let { latestLayerPanel.layers.getOrNull(it) } ?: return
+                if (point.first < 0f || point.second < 0f || point.first >= layer.width || point.second >= layer.height) return
+                requestFocusInWindow()
+                mouseDown = true; strokeTool = tool; lastPoint = point
+                queueMouse(PenPhase.DOWN, point)
+            }
+            override fun mouseDragged(e: MouseEvent) {
+                if (!mouseDown) return
+                val point = pointForMouse(e) ?: return cancelMouseStroke()
+                lastPoint = point
+                if (queuedPenEvents >= 128) cancelMouseStroke() else queueMouse(PenPhase.MOVE, point)
+            }
+            override fun mouseReleased(e: MouseEvent) {
+                if (!mouseDown || e.button != MouseEvent.BUTTON1) return
+                mouseDown = false; finishingStroke = true
+                queueMouse(PenPhase.UP, pointForMouse(e) ?: lastPoint)
+            }
+        }
+        addMouseListener(mouse); addMouseMotionListener(mouse)
+        addFocusListener(object : FocusAdapter() { override fun focusLost(e: FocusEvent) = cancelMouseStroke() })
+    }
+
+    internal fun setTool(value: StrokeTool) {
+        check(SwingUtilities.isEventDispatchThread())
+        if (mouseDown) cancelMouseStroke()
+        tool = value
+    }
+
+    private fun pointForMouse(e: MouseEvent): Pair<Float, Float>? {
+        val image = frame ?: return null
+        val info = latestLayerPanel.selectedIndex?.let { latestLayerPanel.layers.getOrNull(it) } ?: return null
+        return previewLayerPoint(e.x.toFloat(), e.y.toFloat(), width, height, image.width, image.height, info.width, info.height)
+    }
+
+    private fun cancelMouseStroke() {
+        if (!mouseDown || closed) return
+        mouseDown = false; finishingStroke = true
+        queueMouse(PenPhase.CANCEL, lastPoint)
+    }
+
+    private fun queueMouse(phase: PenPhase, point: Pair<Float, Float>) {
+        // Bounded by 128 moves plus a terminal cancel; all scheduling and counters are EDT-only.
+        val event = PenEvent(phase, 0, PointerKind.MOUSE, strokeTool,
+            point.first.coerceIn(-1_000_000f, 1_000_000f), point.second.coerceIn(-1_000_000f, 1_000_000f), 1f, 0f, 0f, 5f)
+        queuedPenEvents++
+        worker.execute {
+            var failure: String? = null
+            try {
+                if (phase == PenPhase.DOWN) workerStrokeFailed = false
+                if (!workerStrokeFailed) event.send(host)
+            } catch (e: Exception) {
+                failure = "Stroke failed: ${e.message}"
+                if (!workerStrokeFailed && phase != PenPhase.DOWN) {
+                    try { event.copy(phase = PenPhase.CANCEL).send(host) } catch (_: Exception) { }
+                }
+                workerStrokeFailed = true
+            }
+            SwingUtilities.invokeLater {
+                if (!closed) {
+                    queuedPenEvents--
+                    if (failure != null) {
+                        mouseDown = false
+                        latestLayerPanel = latestLayerPanel.copy(error = failure)
+                        onLayersChanged?.invoke(latestLayerPanel)
+                    }
+                    if (phase == PenPhase.UP || phase == PenPhase.CANCEL || failure != null) finishingStroke = false
+                    invalidateFrame()
+                }
+            }
+        }
     }
 
     private fun publishLayers(snapshot: LayerPanelState) {
@@ -58,7 +147,7 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
     /** Serialize PSD reopen/decode/upload with drawFrame; recoverable errors keep the prior selection. */
     internal fun selectLayer(index: Int) {
         check(SwingUtilities.isEventDispatchThread())
-        if (closed || failed || psdPath == null || latestLayerPanel.selecting || latestLayerPanel.layers.isEmpty()) return
+        if (closed || failed || psdPath == null || mouseDown || finishingStroke || latestLayerPanel.selecting || latestLayerPanel.layers.isEmpty()) return
         latestLayerPanel = latestLayerPanel.copy(selecting = true, error = null)
         onLayersChanged?.invoke(latestLayerPanel)
         worker.execute {
@@ -112,6 +201,7 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
                 val data = if (triangle) NativeSmoke.renderTriangleHost(host, angle) else NativeSmoke.renderHost(host)
                 check(data.size == pixelWidth * pixelHeight + 1) { "Invalid JNI frame length" }
                 val needsMore = data.last() != 0
+                val signature = java.util.Arrays.hashCode(data)
                 val image = BufferedImage(pixelWidth, pixelHeight, BufferedImage.TYPE_INT_ARGB)
                 image.setRGB(0, 0, pixelWidth, pixelHeight, data, 0, pixelWidth)
                 val elapsed = (System.nanoTime() - started) / 1_000_000.0
@@ -119,6 +209,7 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
                     if (!closed) {
                         busy = false
                         frame = image
+                        frameSignature = signature
                         framesCompleted++
                         samples.addLast(elapsed)
                         if (samples.size > 120) samples.removeFirst()

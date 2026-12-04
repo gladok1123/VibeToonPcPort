@@ -437,6 +437,9 @@ bool Renderer::copyProgram() {
 // 0.5.1: прямоугольник [x, y, w, h] текстуры srcTex -> те же пиксели цели dstFbo (цели одного размера paintW_ x paintH_).
 // Шейдер texelFetch без смешивания; не удалось собрать шейдер - запасной путь glBlitFramebuffer из srcFbo.
 bool Renderer::paintCopy(GLuint srcTex, GLuint srcFbo, GLuint dstFbo, int x, int y, int w, int h) {
+#ifdef _WIN32
+    desktopLastCopyShader_ = false;
+#endif
     if (!paintbackup::clampRect(paintW_, paintH_, x, y, w, h)) return true;   // пустой прямоугольник - копировать нечего
     if (copyMode_ == paintbackup::kCopyBroken) return false;
     if (paintbackup::useShader(copyMode_) && srcTex && vao_ && copyProgram()) {
@@ -455,7 +458,11 @@ bool Renderer::paintCopy(GLuint srcTex, GLuint srcFbo, GLuint dstFbo, int x, int
         glDrawArrays(GL_TRIANGLES, 0, 6);
         glDisable(GL_SCISSOR_TEST);
         if (dither) glEnable(GL_DITHER);
-        return checkGl("paintCopy");
+        const bool ok = checkGl("paintCopy");
+#ifdef _WIN32
+        desktopLastCopyShader_ = ok;
+#endif
+        return ok;
     }
     glDisable(GL_SCISSOR_TEST);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, srcFbo);
@@ -667,7 +674,13 @@ bool Renderer::paintBegin(int layerId, int mode, float opacity, bool alphaLock, 
         const bool matched = paintBackupMatches(w, h);
         const int before = copyMode_;
         copyMode_ = paintbackup::afterCheck(copyMode_, matched);
-        if (matched) { ++copyChecks_; break; }
+        if (matched) {
+#ifdef _WIN32
+            // Remember the actual backup path, not a later successful shader use.
+            if (desktopLastCopyShader_ && progCopy_) desktopShaderBackupVerified_ = true;
+#endif
+            ++copyChecks_; break;
+        }
         LOGW("paint: backup copy mode %d -> %d", before, copyMode_);
         copied = copyMode_ != paintbackup::kCopyBroken && paintCopy(t->second.id, layerFbo_, backupFbo_, 0, 0, w, h);
     }

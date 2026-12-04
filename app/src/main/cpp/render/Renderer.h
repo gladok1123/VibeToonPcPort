@@ -159,7 +159,7 @@ public:
 #ifdef _WIN32
     // Desktop diagnostic: true only when the lazy kCopyFrag program linked and the
     // first backup comparison selected the shader path (not the blit fallback).
-    bool desktopPaintUsesCopyShader() const { return progCopy_ != 0 && copyMode_ == 1 && copyChecks_ > 0; }
+    bool desktopPaintUsesCopyShader() const { return desktopShaderBackupVerified_; }
     // Desktop host owns the context and bypasses the process-global upload queues.
     void setHostScopedUploads() { hostScopedUploads_ = true; }
     bool uploadHostLayer(int layerId, int w, int h, const uint8_t* rgba, size_t stride);
@@ -386,6 +386,9 @@ private:
     bool copyProgram();
     bool paintCopy(GLuint srcTex, GLuint srcFbo, GLuint dstFbo, int x, int y, int w, int h);
     bool paintBackupMatches(int w, int h);
+#ifdef _WIN32
+    bool desktopLastCopyShader_ = false, desktopShaderBackupVerified_ = false;
+#endif
     int copyMode_ = 0, copyChecks_ = 0;   // PaintBackupPolicy::CopyMode, проверенные штрихи контекста
     bool paintTargetValid() const;
     void paintAbort(const char* why);

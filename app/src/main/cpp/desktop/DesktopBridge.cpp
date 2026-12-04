@@ -90,3 +90,17 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_vibetoon_desktop_NativeSmoke_copy
     if (!error.empty()) fail(env, error);
     return verified ? JNI_TRUE : JNI_FALSE;
 }
+
+extern "C" JNIEXPORT jint JNICALL Java_com_vibetoon_desktop_NativeSmoke_replaceLayerChecked(
+    JNIEnv* env, jobject, jlong handle, jint id, jint width, jint height, jobject buffer) {
+    auto* host = from(handle); if (!host) { fail(env, "null host"); return -99; }
+    const auto* pixels = buffer ? static_cast<const unsigned char*>(env->GetDirectBufferAddress(buffer)) : nullptr;
+    const jlong capacity = buffer ? env->GetDirectBufferCapacity(buffer) : -1;
+    if (!pixels || width <= 0 || height <= 0 || width > 4096 || height > 4096 ||
+        int64_t(width) * height * 4 > capacity) { fail(env, "invalid replacement buffer"); return -99; }
+    try {
+        std::string error; const int result = host->replaceLayerChecked(id, width, height, pixels, error);
+        if (!error.empty()) fail(env, error);
+        return result;
+    } catch (const std::exception& e) { fail(env, e.what()); return -99; }
+}

@@ -59,7 +59,18 @@ fun main(args: Array<String>) = application {
                     attempts = 0
                     while (preview.latestLayerPanel.error == null && attempts++ < 100) delay(100)
                     check(preview.latestLayerPanel.selectedIndex == target && preview.latestLayerPanel.error != null) { "Invalid selection changed state" }
-                    println("PSD interactive worker selection/repaint and invalid index smoke OK; not document composition")
+                    val signature = preview.frameSignature
+                    SwingUtilities.invokeLater {
+                        val x = preview.width / 2; val y = preview.height / 2
+                        preview.dispatchEvent(java.awt.event.MouseEvent(preview, java.awt.event.MouseEvent.MOUSE_PRESSED,
+                            System.currentTimeMillis(), java.awt.event.InputEvent.BUTTON1_DOWN_MASK, x, y, 1, false, java.awt.event.MouseEvent.BUTTON1))
+                        preview.dispatchEvent(java.awt.event.MouseEvent(preview, java.awt.event.MouseEvent.MOUSE_RELEASED,
+                            System.currentTimeMillis(), 0, x, y, 1, false, java.awt.event.MouseEvent.BUTTON1))
+                    }
+                    attempts = 0
+                    while (preview.frameSignature == signature && attempts++ < 100) delay(100)
+                    check(preview.frameSignature != signature) { "Synthetic mouse stroke did not update frame: ${preview.latestLayerPanel.error}" }
+                    println("PSD selection and synthetic mouse event/drawFrame smoke OK; no real pointer or composition verified")
                 }
                 val before = preview.framesCompleted
                 state.size = androidx.compose.ui.unit.DpSize(800.dp, 600.dp)
@@ -74,6 +85,7 @@ fun main(args: Array<String>) = application {
         }
     }
     Window(onCloseRequest = ::exitApplication, title = if (triangle) "ANGLE triangle S1 preview" else "VibeToon Windows renderer preview", state = state) {
+        var tool by remember { mutableStateOf(StrokeTool.BRUSH) }
         var layerPanel by remember(preview) { mutableStateOf(LayerPanelState()) }
         DisposableEffect(preview) {
             // Compose Desktop window callbacks and Swing listeners use the AWT event thread.
@@ -83,9 +95,12 @@ fun main(args: Array<String>) = application {
         }
         MaterialTheme(colors = CatppuccinTheme.colors) {
             Column(Modifier.fillMaxSize().background(MaterialTheme.colors.background)) {
-                Text(if (psdPath != null) "Isolated layer preview — not PSD composition" else "VibeToon · preview shell")
+                Text(if (psdPath != null) "Isolated preview · mouse experiment · edits discarded on layer change/close" else "VibeToon · preview shell")
                 Row(Modifier.weight(1f).fillMaxSize()) {
-                    EditorToolbar()
+                    EditorToolbar(tool, psdPath != null && !triangle) { chosen ->
+                        tool = chosen
+                        preview?.setTool(chosen)
+                    }
                     if (preview != null) {
                         SwingPanel(factory = { preview }, modifier = Modifier.weight(1f).fillMaxSize())
                     } else Text("Native startup failed: ${startup.exceptionOrNull()?.message}", modifier = Modifier.weight(1f))

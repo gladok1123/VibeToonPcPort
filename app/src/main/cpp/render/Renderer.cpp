@@ -654,6 +654,9 @@ int Renderer::initGL() {
     backdropTex_ = backdropFbo_ = 0;
     // рисование: id объектов прошлого контекста недействительны
     progDab_ = dabVao_ = dabVbo_ = strokeTex_ = strokeFbo_ = backupTex_ = backupFbo_ = layerFbo_ = 0;
+#ifdef _WIN32
+    desktopLastCopyShader_ = desktopShaderBackupVerified_ = false;
+#endif
     progCopy_ = 0; paintTexId_ = 0; copyMode_ = 0; copyChecks_ = 0;   // 0.5.1: способ копии проверяется заново
     paintW_ = paintH_ = 0;
     paintActive_ = false;

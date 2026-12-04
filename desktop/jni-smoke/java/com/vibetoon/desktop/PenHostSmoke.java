@@ -27,6 +27,7 @@ public final class PenHostSmoke {
             check(b.copyShaderVerified(h), "kCopyFrag did not compile/link and complete shader backup check");
             rejected(() -> event(b, h, 1, 8, 0, 32, 32, 1));
             rejected(() -> b.showLayer(h, 3, 64, 64, clear, 256));
+            check(b.replaceLayerChecked(h, 3, 64, 64, clear) == -3, "checked replacement did not reject active stroke");
             AtomicReference<Throwable> wrongThread = new AtomicReference<>();
             Thread t = new Thread(() -> { try { event(b, h, 1, 7, 0, 32, 32, 1); } catch (Throwable e) { wrongThread.set(e); } });
             t.start(); t.join(); check(wrongThread.get() instanceof IllegalStateException, "wrong thread accepted");
@@ -43,7 +44,22 @@ public final class PenHostSmoke {
             event(b, h, 3, 9, 0, 15, 15, 1);
             check(Arrays.equals(erased, b.renderHost(h)), "cancel failed to restore frame");
             rejected(() -> event(b, h, 2, 9, 0, 15, 15, 1));
+            check(b.replaceLayerChecked(h, 3, 64, 64, clear) == 0, "checked replacement after stroke failed");
+            check(Arrays.equals(blank, b.renderHost(h)), "replacement was not displayed");
             System.out.println("Synthetic pen brush/eraser/cancel, shader backup, drawFrame pixels, GL errors, validation, isolation and owner thread OK");
         } finally { b.closeHost(h); }
+        // Explicit destroy + new EGL context/renderer, not recovery of an unexpectedly lost context.
+        long fresh = b.createHost(128, 128);
+        try {
+            check(!b.copyShaderVerified(fresh), "copy shader compiled in initGL");
+            ByteBuffer clear = ByteBuffer.allocateDirect(64 * 64 * 4);
+            b.showLayer(fresh, 3, 64, 64, clear, 256);
+            int[] blank = b.renderHost(fresh);
+            event(b, fresh, 0, 10, 0, 32, 32, 1);
+            check(b.copyShaderVerified(fresh), "new context shader copy not verified");
+            event(b, fresh, 2, 10, 0, 32, 32, 1);
+            check(!Arrays.equals(blank, b.renderHost(fresh)), "stroke failed in new context");
+            System.out.println("Checked replacement busy/after end and destroyed/recreated host stroke OK; loss recovery not tested");
+        } finally { b.closeHost(fresh); }
     }
 }

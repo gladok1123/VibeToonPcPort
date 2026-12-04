@@ -28,12 +28,19 @@ private fun Placeholder(path: String, label: String) {
 }
 
 @Composable
-internal fun EditorToolbar() {
+internal fun EditorToolbar(tool: StrokeTool, enabled: Boolean, onTool: (StrokeTool) -> Unit) {
     Surface(color = MaterialTheme.colors.surface) {
         Column(Modifier.width(125.dp).padding(4.dp)) {
             Text("Tools · preview")
-            Placeholder(EditorIcons.BRUSH, "Brush")
-            Placeholder(EditorIcons.ERASER, "Eraser")
+            listOf(StrokeTool.BRUSH to EditorIcons.BRUSH, StrokeTool.ERASER to EditorIcons.ERASER).forEach { (choice, icon) ->
+                val selected = tool == choice
+                val background = if (selected) MaterialTheme.colors.primary else MaterialTheme.colors.surface
+                val foreground = if (selected) MaterialTheme.colors.onPrimary else MaterialTheme.colors.onSurface
+                Row(Modifier.fillMaxWidth().background(background).clickable(enabled = enabled) { onTool(choice) }.padding(4.dp)) {
+                    Image(painterResource(icon), contentDescription = null, modifier = Modifier.size(16.dp), colorFilter = ColorFilter.tint(foreground))
+                    Spacer(Modifier.width(5.dp)); Text(if (choice == StrokeTool.BRUSH) "Brush" else "Eraser", color = foreground)
+                }
+            }
             Placeholder(EditorIcons.SAVE, "Save")
             Placeholder(EditorIcons.UNDO, "Undo")
             Placeholder(EditorIcons.REDO, "Redo")

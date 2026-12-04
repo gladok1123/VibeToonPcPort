@@ -20,6 +20,8 @@ public:
     // Coordinates are already layer pixels; events are synthetic until a WM_POINTER adapter exists.
     bool penEvent(int phase, int pointerId, int pointerType, int tool, float x, float y, float pressure,
                   float tiltX, float tiltY, float radius, std::string& error);
+    // Test the checked replacement path without bypassing its paint guard.
+    int replaceLayerChecked(int id, int width, int height, const unsigned char* rgba, std::string& error);
     bool copyShaderVerified(std::string& error);
     bool onOwnerThread() const;
     int width() const { return width_; }
