@@ -16,3 +16,5 @@ __pycache__/
 # Generated PSD stress fixture
 /fixtures/psd/stress-60.psd
 /fixtures/psd/stress-60.reference.json
+
+/fixtures/psd/stress-60.hashes.txt

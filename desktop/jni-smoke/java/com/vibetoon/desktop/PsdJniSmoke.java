@@ -25,6 +25,8 @@ public final class PsdJniSmoke {
         Files.copy(Path.of(args[2]), copy);
         try {
             String expected = args[3];
+            java.util.List<String> hashes = Files.readAllLines(Path.of(args[4]), java.nio.charset.StandardCharsets.US_ASCII);
+            check(hashes.size() == 60, "60 independent hashes required");
             for (int cycle = 0; cycle < 20; cycle++) {
                 long h = psd.nativeOpen(copy.toString());
                 try {
@@ -37,6 +39,27 @@ public final class PsdJniSmoke {
                         }
                     }
                     check(index >= 0, "Unicode layer missing"); final int selected = index;
+                    if (cycle == 0) {
+                        int matched = 0; boolean[] seen = new boolean[60];
+                        for (int i = 0; i < psd.nativeGetLayerCount(h); i++) {
+                            LayerInfo layer = psd.nativeGetLayerInfo(h, i);
+                            if (!layer.name.startsWith("\u0421\u043B\u043E\u0439 ")) continue;
+                            int number = Integer.parseInt(layer.name.substring(5, 7));
+                            check(layer.name.equals(String.format("\u0421\u043B\u043E\u0439 %02d \uD83C\uDFA8", number)), "Unicode layer name");
+                            check(number >= 0 && number < 60 && !seen[number], "duplicate/invalid layer number"); seen[number] = true;
+                            check(layer.width == 16 && layer.height == 12 && layer.x == 10 + number * 13 && layer.y == 10 + number * 17, "layer bounds");
+                            check(layer.blendMode.equals(number == 0 ? "mul " : "norm"), "blend mode");
+                            ByteBuffer image = ByteBuffer.allocateDirect(768);
+                            check(psd.nativeDecodeLayer(h, i, image, 64) == 64, "all layer decode");
+                            byte[] pixels = new byte[768]; image.get(pixels);
+                            check(hex(MessageDigest.getInstance("SHA-256").digest(pixels)).equals(hashes.get(number)), "layer pixel mismatch " + number);
+                            boolean partial = false;
+                            for (int pos=3; pos<pixels.length; pos+=4) { int a=pixels[pos]&255; if (a>0 && a<255) partial=true; }
+                            check(partial, "partial alpha missing " + number); matched++;
+                        }
+                        check(matched == 60, "not all pixel layers decoded");
+                        System.out.println("All 60 layers: independent premultiplied RGBA hashes and partial alpha OK");
+                    }
                     expect(IllegalArgumentException.class, () -> psd.nativeDecodeLayer(h, selected, ByteBuffer.allocate(768),64));
                     expect(IllegalArgumentException.class, () -> psd.nativeDecodeLayer(h, selected, ByteBuffer.allocateDirect(767),64));
                     ByteBuffer out = ByteBuffer.allocateDirect(12 * 68);

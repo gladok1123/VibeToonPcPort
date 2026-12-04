@@ -57,6 +57,15 @@ def main():
         'bbox':list(special.bbox), 'alpha_extrema':list(alpha), 'partial_alpha':True,
         'rgba_premultiplied_sha256':hashlib.sha256(premultiplied).hexdigest(),
         'file_sha256':hashlib.sha256(OUT.read_bytes()).hexdigest()}
+    layer_hashes = []
+    for i in range(60):
+        layer = next(x for x in pixels if scalar_name(x.name) == f'Слой {i:02d} 🎨')
+        image = layer.topil(apply_icc=False).convert('RGBA')
+        channels = image.getchannel('A').getdata()
+        assert any(0 < a < 255 for a in channels)
+        premul = bytes(v for r,g,b,a in image.getdata() for v in ((r*a)//255,(g*a)//255,(b*a)//255,a))
+        layer_hashes.append(hashlib.sha256(premul).hexdigest())
+    reference['layer_rgba_sha256'] = layer_hashes
     REF.write_text(json.dumps(reference,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     print(json.dumps(reference,ensure_ascii=True))
 if __name__ == '__main__': main()

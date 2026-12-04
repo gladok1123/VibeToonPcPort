@@ -68,6 +68,7 @@ jobs:
             Run 'download pinned PSD fixture' { python tools/fixtures/fetch_test_psd.py }
             Run 'install stress fixture generator' { python -m pip install 'psd-tools==1.10.13' 'Pillow==11.3.0' }
             Run 'generate stress PSD fixture' { python tools/fixtures/generate_stress_psd.py }
+            Run 'validate stress reference' { python tools/fixtures/check_stress_reference.py }
             Run 'PSD fixture dimensions and layer count' { & out/native/Release/PsdFixtureTest.exe fixtures/psd/test.psd }
             Run 'PSD independent metadata comparison' { python tools/psd/run_compare.py out/native/Release/psd_dump.exe fixtures/psd/test.psd docs/windows/fixtures/test-psd-layers.reference.json }
             $bin = Join-Path $installed 'x64-windows/bin'
@@ -77,8 +78,8 @@ jobs:
             Run 'compile DirectBuffer JNI smoke' { javac -d out/jni-test desktop/jni-smoke/java/com/vibetoon/nativebridge/RenderNative.java desktop/jni-smoke/java/com/vibetoon/desktop/RenderDirectSmoke.java }
             Run 'DirectBuffer JNI smoke' { java -cp out/jni-test com.vibetoon.desktop.RenderDirectSmoke "$env:GITHUB_WORKSPACE/out/native/Release" }
             Run 'compile PSD JNI smoke' { javac -encoding UTF-8 -d out/jni-test desktop/jni-smoke/java/com/vibetoon/nativebridge/LayerInfo.java desktop/jni-smoke/java/com/vibetoon/nativebridge/PsdNative.java desktop/jni-smoke/java/com/vibetoon/desktop/PsdJniSmoke.java }
-            $stressHash = (Get-Content fixtures/psd/stress-60.reference.json -Raw -Encoding utf8 | ConvertFrom-Json).rgba_premultiplied_sha256
-            Run 'PSD JNI stress smoke' { java -cp out/jni-test com.vibetoon.desktop.PsdJniSmoke "$env:GITHUB_WORKSPACE/out/native/Release" fixtures/psd/test.psd fixtures/psd/stress-60.psd $stressHash }
+            $stressHash = (Get-Content docs/windows/fixtures/stress-60.reference.json -Raw -Encoding utf8 | ConvertFrom-Json).rgba_premultiplied_sha256
+            Run 'PSD JNI stress smoke' { java -cp out/jni-test com.vibetoon.desktop.PsdJniSmoke "$env:GITHUB_WORKSPACE/out/native/Release" fixtures/psd/test.psd fixtures/psd/stress-60.psd $stressHash fixtures/psd/stress-60.hashes.txt }
             Run 'JNI ping' { java -cp out/jni-test com.vibetoon.desktop.NativeSmoke "$env:GITHUB_WORKSPACE/out/native/Release" }
             Run 'Renderer pbuffer smoke' { java -cp out/jni-test com.vibetoon.desktop.NativeSmoke "$env:GITHUB_WORKSPACE/out/native/Release" --renderer }
             Run 'Gradle desktop assemble' { .\gradlew.bat :desktop:assemble --no-daemon }
