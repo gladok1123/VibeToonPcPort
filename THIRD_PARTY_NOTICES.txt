@@ -37,3 +37,13 @@ This inventory is incomplete and is not a release-ready licensing audit.
    Copyright The Apache Software Foundation. Apache License 2.0.
    Include the dependency's LICENSE and NOTICE in any distribution, and
    review its transitive dependencies and notices before release.
+
+7. Catppuccin KDE color scheme - MIT License, Copyright (c) 2021 Catppuccin.
+   Source: https://github.com/catppuccin/kde/tree/6606b5179cfc1e9ba5c3b6b70e15c468e2dddca2
+   Vendored scheme and complete license:
+   desktop/src/main/resources/assets/catppuccin/
+
+8. Tabler Icons - MIT License, Copyright (c) 2020-2026 Paweł Kuna.
+   Source: https://github.com/tabler/tabler-icons/tree/61253b1946364dd4bb187b423eb43ff5b52ed8fd
+   Vendored original SVGs and complete license:
+   desktop/src/main/resources/assets/tabler/

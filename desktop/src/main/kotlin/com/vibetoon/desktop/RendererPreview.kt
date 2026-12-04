@@ -1,5 +1,6 @@
 package com.vibetoon.desktop
 
+import com.vibetoon.desktop.theme.KdeColors
 import java.awt.Color
 import java.awt.Graphics
 import java.awt.event.ComponentAdapter
@@ -32,10 +33,12 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
         private set
     @Volatile var lastError: String? = null
         private set
+    private val windowColors = KdeColors.loadResource()
+    private fun awtColor(key: String): Color = windowColors.rgb("Colors:Window", key).let { Color(it.red, it.green, it.blue) }
     private val timer = Timer(16) { invalidateFrame() }.apply { isRepeats = false }
 
     init {
-        background = Color(36, 36, 40)
+        background = awtColor("BackgroundNormal")
         addComponentListener(object : ComponentAdapter() {
             override fun componentResized(e: ComponentEvent) = invalidateFrame()
             override fun componentShown(e: ComponentEvent) = invalidateFrame()
@@ -113,7 +116,7 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
     override fun paintComponent(g: Graphics) {
         super.paintComponent(g)
         frame?.let { g.drawImage(it, 0, 0, width, height, null) }
-        if (message.isNotEmpty()) { g.color = Color.WHITE; g.drawString(message, 12, 24) }
+        if (message.isNotEmpty()) { g.color = awtColor("ForegroundNormal"); g.drawString(message, 12, 24) }
     }
 
     fun close() {

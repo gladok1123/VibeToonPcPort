@@ -1,14 +1,20 @@
 package com.vibetoon.desktop
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.Button
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.SwingPanel
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.res.painterResource
+import com.vibetoon.desktop.theme.CatppuccinTheme
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
@@ -56,14 +62,19 @@ fun main(args: Array<String>) = application {
         }
     }
     Window(onCloseRequest = ::exitApplication, title = if (triangle) "ANGLE triangle S1 preview" else "VibeToon Windows renderer preview", state = state) {
-        MaterialTheme {
-            Column(Modifier.fillMaxSize()) {
+        MaterialTheme(colors = CatppuccinTheme.colors) {
+            Column(Modifier.fillMaxSize().background(MaterialTheme.colors.background)) {
                 Row {
                     Text(if (triangle) "ANGLE triangle · CPU readback" else "VibeToon · Renderer S1 preview")
                     if (triangle && preview != null) Button(onClick = {
                         playing = !playing
                         SwingUtilities.invokeLater { preview.setPlaying(playing) }
-                    }) { Text(if (playing) "Pause" else "Resume") }
+                    }) {
+                        Image(painter = painterResource(if (playing) "assets/tabler/player-pause.svg" else "assets/tabler/player-play.svg"),
+                            contentDescription = null, modifier = Modifier.size(16.dp),
+                            colorFilter = ColorFilter.tint(MaterialTheme.colors.onPrimary))
+                        Text(if (playing) "Pause" else "Resume")
+                    }
                 }
                 if (preview != null) {
                     DisposableEffect(preview) { onDispose { SwingUtilities.invokeLater { preview.close() } } }
