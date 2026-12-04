@@ -51,6 +51,13 @@ New-Item -ItemType Directory -Force $licenses | Out-Null
 foreach ($name in @('licenses/ANGLE.txt', 'licenses/PSD-SDK.txt', 'licenses/JCodec.txt', 'licenses/JSR305.txt', 'licenses/Apache-2.0.txt', 'licenses/Commons-Compress-NOTICE.txt', 'licenses/Commons-IO-NOTICE.txt', 'licenses/Commons-Lang-NOTICE.txt', 'licenses/Commons-Codec-NOTICE.txt', 'licenses/Catppuccin.txt', 'licenses/Tabler.txt')) {
     Copy-Item -LiteralPath $inputs[$name] -Destination (Join-Path $app $name) -Force
 }
+# Verify every copied top-level DLL and legal file against its source, not merely existence.
+foreach ($item in $inputs.GetEnumerator()) {
+    if ($item.Key -eq 'vibetoon_native.dll') { continue }
+    $copied = Join-Path $app $item.Key
+    if (!(Test-Path -LiteralPath $copied -PathType Leaf)) { throw "Missing copied file: $copied" }
+    if ((Get-FileHash -LiteralPath $copied -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $item.Value -Algorithm SHA256).Hash) { throw "Copied file differs from input: $copied" }
+}
 # Sorted relative inventory verifies contents; it does not claim byte-for-byte reproducible JVM builds.
 $manifest = (Join-Path $app 'SHA256SUMS.txt')
 $lines = Get-ChildItem -LiteralPath $app -Recurse -File | Sort-Object FullName | ForEach-Object {

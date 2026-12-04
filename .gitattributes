@@ -1,2 +1,4 @@
 # Keep vendored upstream assets byte-identical, including on Windows checkouts.
 /desktop/src/main/resources/assets/** -text
+# Keep copied upstream license/notice texts byte-identical as well.
+/desktop/src/main/resources/licenses/** -text

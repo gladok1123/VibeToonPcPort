@@ -68,6 +68,22 @@ class ExportEdgeTest {
             for (fps in listOf(3, 24, 60)) assertIs<ExportResult.Failure>(FrameExporter.export(listOf(frame), fps, ExportFormat.GIF, dir.resolve("invalid-$fps.gif")))
         } finally { dir.toFile().deleteRecursively() }
     }
+    @Test fun gifPalettePreservesAllCubeColorsAndTransparentIndexOnOnePixelRow() {
+        val dir = Files.createTempDirectory("gif-palette")
+        try {
+            val image = BufferedImage(217, 1, BufferedImage.TYPE_INT_ARGB)
+            image.setRGB(0, 0, 0)
+            for (r in 0..5) for (g in 0..5) for (b in 0..5) {
+                val index = 1 + r * 36 + g * 6 + b
+                image.setRGB(index, 0, (0xff shl 24) or (r * 51 shl 16) or (g * 51 shl 8) or (b * 51))
+            }
+            val out = dir.resolve("cube.gif")
+            assertIs<ExportResult.Success>(FrameExporter.export(listOf(image), 10, ExportFormat.GIF, out))
+            val decoded = assertNotNull(ImageIO.read(out.toFile()))
+            assertEquals(217, decoded.width); assertEquals(1, decoded.height)
+            for (x in 0 until image.width) assertEquals(image.getRGB(x, 0), decoded.getRGB(x, 0), "x=$x")
+        } finally { dir.toFile().deleteRecursively() }
+    }
     @Test fun movBlackMatteAndTwentyFourFps() {
         val dir = Files.createTempDirectory("mov-edge")
         try {

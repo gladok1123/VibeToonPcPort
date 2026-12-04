@@ -78,7 +78,23 @@ internal object FrameExporter {
                     val meta = writer.getDefaultImageMetadata(javax.imageio.ImageTypeSpecifier.createFromRenderedImage(indexed), writer.defaultWriteParam)
                     val name = meta.nativeMetadataFormatName
                     val root = meta.getAsTree(name) as IIOMetadataNode
-                    val gce = (0 until root.length).map { root.item(it) }.filterIsInstance<IIOMetadataNode>().first { it.nodeName == "GraphicControlExtension" }
+                    val nodes = (0 until root.length).map { root.item(it) }.filterIsInstance<IIOMetadataNode>()
+                    // ImageIO's default GIF metadata may substitute its own 6x6x6
+                    // palette, shifting our reserved transparent index. Write the
+                    // actual indexed image palette into the metadata explicitly.
+                    val palette = indexed.colorModel as IndexColorModel
+                    val table = nodes.first { it.nodeName == "LocalColorTable" }
+                    for (i in 0 until table.length) {
+                        val entry = table.item(i) as IIOMetadataNode
+                        val index = entry.getAttribute("index").toInt()
+                        entry.setAttribute("red", palette.getRed(index).toString())
+                        entry.setAttribute("green", palette.getGreen(index).toString())
+                        entry.setAttribute("blue", palette.getBlue(index).toString())
+                    }
+                    // The JDK GIF reader mishandles tiny interlaced frames; avoid
+                    // interlacing for predictable decoding across readers.
+                    nodes.first { it.nodeName == "ImageDescriptor" }.setAttribute("interlaceFlag", "FALSE")
+                    val gce = nodes.first { it.nodeName == "GraphicControlExtension" }
                     gce.setAttribute("delayTime", (100 / fps).toString())
                     gce.setAttribute("disposalMethod", "restoreToBackgroundColor")
                     gce.setAttribute("transparentColorFlag", "TRUE")

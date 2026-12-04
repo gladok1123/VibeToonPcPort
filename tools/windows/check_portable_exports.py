@@ -23,7 +23,13 @@ with Image.open(root / 'layer.gif') as gif:
     assert gif.n_frames == 1 and gif.size == png.size
     assert gif.info.get('duration') == 100
     gif_rgba = gif.convert('RGBA')
-    assert set(gif_rgba.getchannel('A').getdata()) <= {0, 255}
+    for original, decoded in zip(png.getdata(), gif_rgba.getdata()):
+        r, g, b, alpha = original
+        if alpha < 128:
+            assert decoded[3] == 0
+        else:
+            expected = tuple(((c * 5 + 127) // 255) * 51 for c in (r, g, b))
+            assert decoded == (*expected, 255), (original, decoded, expected)
 
 mov = (root / 'layer.mov').read_bytes()
 boxes = {}
