@@ -78,6 +78,6 @@ S2-06 **не выполнен**: host владеет отдельным Renderer
 
 Открыты `has_alpha` в SDK LayerRecord, инструментальное профилирование утечек, полный Android PSD API и minified release/R8, функциональная проверка всех 57 методов RenderNative; физические NVIDIA/AMD/Intel Iris Xe, DPI 100/150/200%, ручное закрытие и 30-минутный memory test S1, физическое перо Windows Ink. Локальный Linux не проверяет Windows GL/JNI; CI не заменяет физическую приёмку. S2 бюджет остаётся 44–70 ч, дополнительных fallback-часов не утверждено.
 
-## Связка с Desktop-состоянием S3 (CI ожидается)
+## Связка с Desktop-состоянием S3
 
-Существующий изолированный preview теперь при открытии PSD создаёт `DesktopLayerState` поверх `LayerSelectionController`, выбирает физический индекс и использует соответствующий ID/данные слоя для decode/upload. Это не добавляет интерактивного переключения и не является полной PSD-композицией. PSD JNI, host и GL путь остаются прежними; повторная проверка Windows CI и прежние ограничения физической приёмки, Android API и утечек сохраняются. См. `sprint3-smoke.md`.
+Существующий изолированный preview теперь при открытии PSD создаёт `DesktopLayerState` поверх `LayerSelectionController`, выбирает физический индекс и использует соответствующий ID/данные слоя для decode/upload. Это не добавляет интерактивного переключения и не является полной PSD-композицией. PSD JNI, host и GL путь остаются прежними. [Windows CI 47334467742](https://github.com/wsplrt/VibeToonPcPort/actions/runs/47334467742) на `9db7802013c9bba3b92ccdfa4f4868ef2a9530bc` — success: Kotlin JNI/state и PSD Compose process smoke. Прежние ограничения физической приёмки, Android API и утечек сохраняются. См. `sprint3-smoke.md`.
