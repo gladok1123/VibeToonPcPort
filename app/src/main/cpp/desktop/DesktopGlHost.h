@@ -16,6 +16,7 @@ public:
     bool resize(int width, int height, std::string& error);
     bool render(std::vector<unsigned char>& pixels, bool& needsMore, std::string& error);
     bool renderTriangle(std::vector<unsigned char>& pixels, float angle, std::string& error);
+    bool showLayer(int layerId, int width, int height, const unsigned char* rgba, size_t stride, std::string& error);
     bool onOwnerThread() const;
     int width() const { return width_; }
     int height() const { return height_; }

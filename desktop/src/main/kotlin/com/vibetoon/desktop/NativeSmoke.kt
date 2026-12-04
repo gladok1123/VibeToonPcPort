@@ -16,6 +16,7 @@ object NativeSmoke {
     external fun createHost(width: Int, height: Int): Long
     external fun createTriangleHost(width: Int, height: Int): Long
     external fun renderTriangleHost(host: Long, angle: Float): IntArray
+    external fun showLayer(host: Long, id: Int, width: Int, height: Int, pixels: java.nio.ByteBuffer, stride: Int)
     external fun resizeHost(host: Long, width: Int, height: Int)
     external fun renderHost(host: Long): IntArray
     external fun closeHost(host: Long)

@@ -29,6 +29,13 @@ listOf("triangle", "renderer").forEach { mode ->
     }
 }
 
+tasks.register<JavaExec>("psdComposeSmoke") {
+    dependsOn(tasks.named("classes"))
+    classpath = sourceSets.main.get().runtimeClasspath
+    mainClass.set("com.vibetoon.desktop.MainKt")
+    args("--psd-smoke", "--psd=${rootProject.layout.projectDirectory.file("fixtures/psd/stress-60.psd").asFile.absolutePath}")
+}
+
 // Native integration tests use the same local DLL search path as desktop:run.
 tasks.withType<Test>().configureEach {
     val nativeDir = rootProject.layout.projectDirectory.dir("out/native/Release").asFile

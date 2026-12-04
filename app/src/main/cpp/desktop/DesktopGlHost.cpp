@@ -34,6 +34,7 @@ bool DesktopGlHost::initialize(int width, int height, std::string& error, bool t
     if (!resize(width, height, error)) return false;
     if (triangle) return initTriangle(error);
     renderer_ = std::make_unique<vt::Renderer>();
+    renderer_->setHostScopedUploads();
     maxTextureSize_ = renderer_->initGL();
     if (maxTextureSize_ <= 0) { error = "Renderer::initGL failed or GL_MAX_TEXTURE_SIZE <= 0"; return false; }
     rendererInitialized_ = true;
@@ -64,6 +65,17 @@ bool DesktopGlHost::resize(int width, int height, std::string& error) {
     if (surface_ != EGL_NO_SURFACE) eglDestroySurface(display_, surface_);
     surface_ = next; width_ = width; height_ = height;
     if (rendererInitialized_) renderer_->setViewport(width_, height_);
+    return true;
+}
+
+bool DesktopGlHost::showLayer(int layerId, int width, int height, const unsigned char* rgba, size_t stride, std::string& error) {
+    if (!rendererInitialized_) { error = "Renderer is not initialized"; return false; }
+    if (!makeCurrent(error)) return false;
+    if (!renderer_->uploadHostLayer(layerId, width, height, rgba, stride)) { error = "Host layer upload failed (size, budget or GL error)"; return false; }
+    const int ops[] = {0, layerId, 0, 0};
+    const float params[] = {float(width), 0.f, 0.f, float(height), 0.f, 0.f, 1.f, 0.f};
+    renderer_->setCanvas(width, height);
+    renderer_->setScene(ops, params, 1);
     return true;
 }
 

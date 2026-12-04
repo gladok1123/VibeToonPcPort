@@ -13,7 +13,7 @@ import javax.swing.Timer
 import kotlin.math.ceil
 
 /** EGL is owned by a single worker. All scheduling and image presentation use the EDT. */
-class RendererPreview(private val triangle: Boolean = false) : JPanel() {
+class RendererPreview(private val triangle: Boolean = false, private val psdPath: String? = null, private val layerIndex: Int? = null) : JPanel() {
     private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "vibetoon-gl").apply { isDaemon = true } }
     private val closedLatch = CountDownLatch(1)
     private var closed = false // EDT only
@@ -70,6 +70,7 @@ class RendererPreview(private val triangle: Boolean = false) : JPanel() {
                 if (host == 0L) {
                     host = if (triangle) NativeSmoke.createTriangleHost(pixelWidth, pixelHeight) else NativeSmoke.createHost(pixelWidth, pixelHeight)
                     hostWidth = pixelWidth; hostHeight = pixelHeight
+                    if (psdPath != null) loadPsdLayer(host, psdPath, layerIndex)
                 } else if (hostWidth != pixelWidth || hostHeight != pixelHeight) {
                     NativeSmoke.resizeHost(host, pixelWidth, pixelHeight)
                     hostWidth = pixelWidth; hostHeight = pixelHeight

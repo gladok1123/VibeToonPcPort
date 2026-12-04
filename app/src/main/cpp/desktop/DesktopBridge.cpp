@@ -58,6 +58,16 @@ extern "C" JNIEXPORT jintArray JNICALL Java_com_vibetoon_desktop_NativeSmoke_ren
 extern "C" JNIEXPORT jintArray JNICALL Java_com_vibetoon_desktop_NativeSmoke_renderTriangleHost(JNIEnv* env, jobject, jlong handle, jfloat angle) {
     return render(env, handle, true, angle);
 }
+extern "C" JNIEXPORT void JNICALL Java_com_vibetoon_desktop_NativeSmoke_showLayer(JNIEnv* env, jobject, jlong handle, jint id, jint width, jint height, jobject buffer, jint stride) {
+    auto* host = from(handle); if (!host) { fail(env, "null host"); return; }
+    const uint64_t row = width > 0 ? uint64_t(width) * 4 : 0;
+    const uint64_t need = height > 0 && stride > 0 ? uint64_t(height - 1) * uint64_t(stride) + row : 0;
+    const jlong capacity = buffer ? env->GetDirectBufferCapacity(buffer) : -1;
+    const auto* pixels = buffer ? static_cast<const unsigned char*>(env->GetDirectBufferAddress(buffer)) : nullptr;
+    if (!pixels || width <= 0 || height <= 0 || stride <= 0 || row > uint64_t(stride) || capacity < 0 || need > uint64_t(capacity)) { fail(env, "invalid direct RGBA buffer, dimensions or stride"); return; }
+    try { std::string error; if (!host->showLayer(id, width, height, pixels, static_cast<size_t>(stride), error)) fail(env, error); }
+    catch (const std::exception& e) { fail(env, e.what()); }
+}
 extern "C" JNIEXPORT void JNICALL Java_com_vibetoon_desktop_NativeSmoke_closeHost(JNIEnv* env, jobject, jlong handle) {
     auto* host = from(handle); if (!host) return;
     if (!host->onOwnerThread()) { fail(env, "GL host must close on its owning thread"); return; }

@@ -156,6 +156,11 @@ public:
     int replaceTextureChecked(int layerId, int expectedW, int expectedH, int w, int h, const uint8_t* rgba);
     // Рисует кадр. Возвращает true, если нужен ещё кадр (остались загрузки в очереди).
     bool drawFrame();
+#ifdef _WIN32
+    // Desktop host owns the context and bypasses the process-global upload queues.
+    void setHostScopedUploads() { hostScopedUploads_ = true; }
+    bool uploadHostLayer(int layerId, int w, int h, const uint8_t* rgba, size_t stride);
+#endif
     // Экспорт: холст на весь кадр width x height (без полей, камеры и рамки выделения).
     // Вызывать с контекстом, в котором целью служит поверхность кодека. endExport возвращает вид.
     void beginExport(int width, int height);
@@ -259,6 +264,9 @@ private:
     void touchTex(int layerId) { ++texGen_[layerId]; }
 
     void restoreCanvasScissor();
+#ifdef _WIN32
+    bool hostScopedUploads_ = false;
+#endif
     void uploadPending();                        // предел за кадр - UploadBudgetPolicy (при Play больше)
     void uploadShadows();                        // все теневые загрузки (снимок символа)
     bool makeTexture(PendingUpload& up, size_t bytes, Tex& t);   // 0.4.0: забирает готовую альфу из up

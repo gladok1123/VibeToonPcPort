@@ -21,10 +21,15 @@ import kotlin.system.exitProcess
 
 fun main(args: Array<String>) = application {
     val triangleSmoke = args.contains("--triangle-smoke")
-    val smoke = triangleSmoke || args.contains("--renderer-smoke")
+    val psdSmoke = args.contains("--psd-smoke")
+    val smoke = triangleSmoke || psdSmoke || args.contains("--renderer-smoke")
     val triangle = triangleSmoke || args.contains("--triangle")
+    val psdPath = args.firstOrNull { it.startsWith("--psd=") }?.substringAfter("=")
+    val layerIndex = args.firstOrNull { it.startsWith("--layer=") }?.substringAfter("=")?.toInt()
+    require(!triangle || psdPath == null) { "PSD preview and triangle mode are mutually exclusive" }
+    require(!psdSmoke || psdPath != null) { "--psd-smoke requires --psd=<path>" }
     val startup = remember { runCatching { NativeSmoke.load(); check(NativeSmoke.ping() == 2026) { "JNI ping failed" } } }
-    val preview = remember { if (startup.isSuccess) RendererPreview(triangle) else null }
+    val preview = remember { if (startup.isSuccess) RendererPreview(triangle, psdPath, layerIndex) else null }
     val state = rememberWindowState(width = 640.dp, height = 480.dp)
     var playing by remember { mutableStateOf(true) }
     if (smoke) {

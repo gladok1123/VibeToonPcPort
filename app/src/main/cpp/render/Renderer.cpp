@@ -1562,6 +1562,37 @@ bool Renderer::uploadViaPbo(const PendingUpload& up) {
     return true;
 }
 
+#ifdef _WIN32
+bool Renderer::uploadHostLayer(int layerId, int w, int h, const uint8_t* rgba, size_t stride) {
+    if (!hostScopedUploads_ || !rgba || w <= 0 || h <= 0 || w > maxTexSize_ || h > maxTexSize_ ||
+        stride < static_cast<size_t>(w) * 4 || static_cast<uint64_t>(w) * h > 16777216u) return false;
+    PendingUpload up;
+    up.layerId = layerId; up.width = w; up.height = h;
+    const size_t row = static_cast<size_t>(w) * 4;
+    up.rgba.resize(row * static_cast<size_t>(h));
+    for (int y = 0; y < h; ++y) std::memcpy(up.rgba.data() + row * y, rgba + stride * y, row);
+    const size_t bytes = texbudget::textureBytes(w, h);
+    if (!ensureRoom(bytes, layerId)) return false;
+    // Reserve the map slot before allocating a GL texture; allocation failure must not leak it.
+    auto [slot, inserted] = textures_.try_emplace(layerId);
+    Tex t;
+    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    try {
+        if (!makeTexture(up, bytes, t)) { if (inserted) textures_.erase(slot); return false; }
+    } catch (...) { if (inserted) textures_.erase(slot); throw; }
+    if (!inserted) {
+        glDeleteTextures(1, &slot->second.id);
+        textureBytes_ -= std::min(textureBytes_, slot->second.bytes);
+    }
+    slot->second = std::move(t);
+    textureBytes_ += bytes;
+    texUse_[layerId] = ++useClock_;
+    dropFxEntry(layerId); touchTex(layerId); bumpEpoch();
+    return true;
+}
+#endif
+
 void Renderer::uploadPending() {
     size_t uploaded = 0, processed = 0;
     PendingUpload up;
@@ -2456,7 +2487,11 @@ void Renderer::gcGroupCache() {
 }
 
 bool Renderer::drawFrame() {
+#ifdef _WIN32
+    if (!hostScopedUploads_) uploadPending();
+#else
     uploadPending();
+#endif
 
     // 0.5.0: «Разрешение при Play» - во время Play сцена рисуется в уменьшенный буфер и растягивается на окно одним blit
     // (только GPU). Пауза, рисование, экспорт и снимки - всегда полный размер (PlaybackScalePolicy::active).
@@ -2689,6 +2724,9 @@ bool Renderer::drawFrame() {
     if (!exportMode_) drawSelection();
     glBindVertexArray(0);
     if (glerr::frameCheckDue(++frameNo_, exportMode_)) checkGl("drawFrame");   // спринт 55: не каждый кадр (синхронизация драйвера)
+#ifdef _WIN32
+    if (hostScopedUploads_) return false;
+#endif
     return !uploadQueue::empty();
 }
 

@@ -9,6 +9,7 @@ public final class NativeSmoke {
     public native long createHost(int width, int height);
     public native long createTriangleHost(int width, int height);
     public native int[] renderTriangleHost(long host, float angle);
+    public native void showLayer(long host, int id, int width, int height, java.nio.ByteBuffer pixels, int stride);
     public native void resizeHost(long host, int width, int height);
     public native int[] renderHost(long host);
     public native void closeHost(long host);
