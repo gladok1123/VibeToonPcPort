@@ -22,5 +22,8 @@ object NativeSmoke {
     external fun penEvent(host: Long, phase: Int, pointerId: Int, pointerType: Int, tool: Int, x: Float, y: Float, pressure: Float, tiltX: Float, tiltY: Float, radius: Float)
     external fun copyShaderVerified(host: Long): Boolean
     external fun replaceLayerChecked(host: Long, id: Int, width: Int, height: Int, pixels: java.nio.ByteBuffer): Int
+    external fun installPointerAdapter(canvas: java.awt.Canvas, receiver: RendererPreview): Long
+    external fun removePointerAdapter(cookie: Long)
+    external fun probePointerAdapter(cookie: Long): Boolean
     external fun closeHost(host: Long)
 }

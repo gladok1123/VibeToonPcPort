@@ -1,6 +1,8 @@
 package com.vibetoon.desktop
 
 import com.vibetoon.desktop.theme.KdeColors
+import java.awt.Canvas
+import java.awt.BorderLayout
 import java.awt.Color
 import java.awt.Graphics
 import java.awt.event.ComponentAdapter
@@ -12,6 +14,8 @@ import java.awt.event.FocusEvent
 import java.awt.image.BufferedImage
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.swing.JPanel
 import javax.swing.SwingUtilities
 import javax.swing.Timer
@@ -27,7 +31,23 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
     private var failed = false
     private var playing = true
     private var tool = StrokeTool.BRUSH // EDT only
-    private var mouseDown = false
+    private var mouseDown = false // one active mouse, touch, or pen stroke (EDT)
+    private var activeId = 0
+    private var activeKind = PointerKind.MOUSE
+    private var lastPressure = 1f
+    private var lastTiltX = 0f
+    private var lastTiltY = 0f
+    private var pointerAdapter = 0L
+    private val pointerCallbacks = AtomicInteger()
+    private val pointerOverflow = AtomicBoolean()
+    @Volatile internal var pointerStatusCount = 0
+        private set
+    @Volatile internal var pointerInstalled = false
+        private set
+    private val canvas = object : Canvas() {
+        override fun paint(g: Graphics) { paintPreview(g) }
+        override fun update(g: Graphics) = paint(g)
+    }
     private var finishingStroke = false
     private var strokeTool = StrokeTool.BRUSH
     private var lastPoint = 0f to 0f
@@ -55,12 +75,15 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
 
     init {
         background = awtColor("BackgroundNormal")
+        layout = BorderLayout()
+        canvas.background = background
+        add(canvas, BorderLayout.CENTER)
         addComponentListener(object : ComponentAdapter() {
             override fun componentResized(e: ComponentEvent) { cancelMouseStroke(); invalidateFrame() }
             override fun componentShown(e: ComponentEvent) = invalidateFrame()
         })
         addPropertyChangeListener("graphicsConfiguration") { cancelMouseStroke(); invalidateFrame() }
-        isFocusable = true
+        canvas.isFocusable = true
         val mouse = object : MouseAdapter() {
             override fun mousePressed(e: MouseEvent) {
                 if (e.button != MouseEvent.BUTTON1 || closed || failed || triangle || psdPath == null ||
@@ -68,24 +91,92 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
                 val point = pointForMouse(e) ?: return
                 val layer = latestLayerPanel.selectedIndex?.let { latestLayerPanel.layers.getOrNull(it) } ?: return
                 if (point.first < 0f || point.second < 0f || point.first >= layer.width || point.second >= layer.height) return
-                requestFocusInWindow()
-                mouseDown = true; strokeTool = tool; lastPoint = point
-                queueMouse(PenPhase.DOWN, point)
+                canvas.requestFocusInWindow()
+                mouseDown = true; activeId = 0; activeKind = PointerKind.MOUSE; strokeTool = tool; lastPoint = point
+                lastPressure = 1f; lastTiltX = 0f; lastTiltY = 0f
+                queueInput(PenPhase.DOWN, point)
             }
             override fun mouseDragged(e: MouseEvent) {
-                if (!mouseDown) return
+                if (!mouseDown || activeKind != PointerKind.MOUSE) return
                 val point = pointForMouse(e) ?: return cancelMouseStroke()
                 lastPoint = point
-                if (queuedPenEvents >= 128) cancelMouseStroke() else queueMouse(PenPhase.MOVE, point)
+                if (queuedPenEvents >= 128) cancelMouseStroke() else queueInput(PenPhase.MOVE, point)
             }
             override fun mouseReleased(e: MouseEvent) {
-                if (!mouseDown || e.button != MouseEvent.BUTTON1) return
+                if (!mouseDown || activeKind != PointerKind.MOUSE || e.button != MouseEvent.BUTTON1) return
                 mouseDown = false; finishingStroke = true
-                queueMouse(PenPhase.UP, pointForMouse(e) ?: lastPoint)
+                queueInput(PenPhase.UP, pointForMouse(e) ?: lastPoint)
             }
         }
-        addMouseListener(mouse); addMouseMotionListener(mouse)
-        addFocusListener(object : FocusAdapter() { override fun focusLost(e: FocusEvent) = cancelMouseStroke() })
+        canvas.addMouseListener(mouse); canvas.addMouseMotionListener(mouse)
+        canvas.addFocusListener(object : FocusAdapter() { override fun focusLost(e: FocusEvent) = cancelMouseStroke() })
+    }
+
+    override fun addNotify() {
+        super.addNotify()
+        SwingUtilities.invokeLater {
+            if (!closed && isDisplayable && pointerAdapter == 0L && psdPath != null && !triangle) {
+                try { pointerAdapter = NativeSmoke.installPointerAdapter(canvas, this) }
+                catch (e: Exception) { pointerInstalled = false; message = "Windows pointer unavailable: ${e.message}"; canvas.repaint() }
+            }
+        }
+    }
+
+    override fun removeNotify() { detachPointer(); super.removeNotify() }
+
+    private fun detachPointer() {
+        check(SwingUtilities.isEventDispatchThread())
+        if (pointerAdapter != 0L) { NativeSmoke.removePointerAdapter(pointerAdapter); pointerAdapter = 0L }
+        pointerInstalled = false
+    }
+
+    // Invoked on the HWND thread; always marshal to EDT and bound the pending queue.
+    fun onNativePointerStatus(ok: Boolean) {
+        SwingUtilities.invokeLater {
+            if (!closed) { pointerInstalled = ok; pointerStatusCount++; if (!ok) { message = "Windows pointer unavailable"; canvas.repaint() } }
+        }
+    }
+    fun onNativePointer(phase: Int, id: Int, kind: Int, eraser: Int, x: Float, y: Float, pressure: Float, tiltX: Float, tiltY: Float) {
+        if (pointerCallbacks.incrementAndGet() > 128) {
+            pointerCallbacks.decrementAndGet()
+            if (pointerOverflow.compareAndSet(false, true)) SwingUtilities.invokeLater {
+                pointerOverflow.set(false); if (!closed) cancelMouseStroke()
+            }
+            return
+        }
+        SwingUtilities.invokeLater {
+            pointerCallbacks.decrementAndGet()
+            if (!closed) handleNativePointer(phase, id, kind, eraser, x, y, pressure, tiltX, tiltY)
+        }
+    }
+
+    private fun handleNativePointer(phase: Int, id: Int, kind: Int, eraser: Int, x: Float, y: Float, pressure: Float, tiltX: Float, tiltY: Float) {
+        if (closed || failed || triangle || psdPath == null || !x.isFinite() || !y.isFinite()) return
+        val k = when (kind) { 0 -> PointerKind.PEN; 2 -> PointerKind.TOUCH; else -> return }
+        if (phase == 0) {
+            if (mouseDown || finishingStroke || latestLayerPanel.selecting) return
+            val info = latestLayerPanel.selectedIndex?.let { latestLayerPanel.layers.getOrNull(it) } ?: return
+            val image = frame ?: return
+            val p = previewLayerPoint(x * canvas.width, y * canvas.height, canvas.width, canvas.height, image.width, image.height, info.width, info.height) ?: return
+            if (p.first < 0f || p.second < 0f || p.first >= info.width || p.second >= info.height) return
+            mouseDown = true; activeId = id; activeKind = k; strokeTool = if (eraser != 0) StrokeTool.ERASER else tool
+        } else if (!mouseDown || activeId != id || activeKind != k) return
+        val info = latestLayerPanel.selectedIndex?.let { latestLayerPanel.layers.getOrNull(it) } ?: return cancelMouseStroke()
+        val image = frame ?: return cancelMouseStroke()
+        val p = previewLayerPoint(x * canvas.width, y * canvas.height, canvas.width, canvas.height, image.width, image.height, info.width, info.height) ?: return cancelMouseStroke()
+        lastPoint = p; lastPressure = pressure; lastTiltX = tiltX; lastTiltY = tiltY
+        when (phase) {
+            0 -> queueInput(PenPhase.DOWN, p)
+            1 -> if (queuedPenEvents >= 128) cancelMouseStroke() else queueInput(PenPhase.MOVE, p)
+            2, 3 -> { mouseDown = false; finishingStroke = true; queueInput(if (phase == 2) PenPhase.UP else PenPhase.CANCEL, p) }
+        }
+    }
+
+    internal fun strokePending(): Boolean = mouseDown || finishingStroke || queuedPenEvents != 0
+    internal fun probePointer(): Boolean = pointerAdapter != 0L && NativeSmoke.probePointerAdapter(pointerAdapter)
+    internal fun syntheticMouse(x: Int, y: Int) {
+        canvas.dispatchEvent(MouseEvent(canvas, MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(), java.awt.event.InputEvent.BUTTON1_DOWN_MASK, x, y, 1, false, MouseEvent.BUTTON1))
+        canvas.dispatchEvent(MouseEvent(canvas, MouseEvent.MOUSE_RELEASED, System.currentTimeMillis(), 0, x, y, 1, false, MouseEvent.BUTTON1))
     }
 
     internal fun setTool(value: StrokeTool) {
@@ -97,19 +188,19 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
     private fun pointForMouse(e: MouseEvent): Pair<Float, Float>? {
         val image = frame ?: return null
         val info = latestLayerPanel.selectedIndex?.let { latestLayerPanel.layers.getOrNull(it) } ?: return null
-        return previewLayerPoint(e.x.toFloat(), e.y.toFloat(), width, height, image.width, image.height, info.width, info.height)
+        return previewLayerPoint(e.x.toFloat(), e.y.toFloat(), canvas.width, canvas.height, image.width, image.height, info.width, info.height)
     }
 
     private fun cancelMouseStroke() {
         if (!mouseDown || closed) return
         mouseDown = false; finishingStroke = true
-        queueMouse(PenPhase.CANCEL, lastPoint)
+        queueInput(PenPhase.CANCEL, lastPoint)
     }
 
-    private fun queueMouse(phase: PenPhase, point: Pair<Float, Float>) {
+    private fun queueInput(phase: PenPhase, point: Pair<Float, Float>) {
         // Bounded by 128 moves plus a terminal cancel; all scheduling and counters are EDT-only.
-        val event = PenEvent(phase, 0, PointerKind.MOUSE, strokeTool,
-            point.first.coerceIn(-1_000_000f, 1_000_000f), point.second.coerceIn(-1_000_000f, 1_000_000f), 1f, 0f, 0f, 5f)
+        val event = PenEvent(phase, activeId, activeKind, strokeTool,
+            point.first.coerceIn(-1_000_000f, 1_000_000f), point.second.coerceIn(-1_000_000f, 1_000_000f), lastPressure, lastTiltX, lastTiltY, 5f)
         queuedPenEvents++
         worker.execute {
             var failure: String? = null
@@ -216,7 +307,7 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
                         val sorted = samples.sorted()
                         val p95 = sorted[((sorted.size * 95 + 99) / 100 - 1).coerceAtLeast(0)]
                         message = if (triangle) "CPU frame/readback p95: ${"%.1f".format(p95)} ms (${samples.size} samples)" else ""
-                        repaint()
+                        canvas.repaint()
                         if (dirty) requestFrame()
                         else if (needsMore || (triangle && playing)) timer.restart()
                     }
@@ -227,15 +318,14 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
                         busy = false; failed = true; timer.stop()
                         lastError = "${e.javaClass.simpleName}: ${e.message}"
                         message = "Renderer error: $lastError"
-                        repaint()
+                        canvas.repaint()
                     }
                 }
             }
         }
     }
 
-    override fun paintComponent(g: Graphics) {
-        super.paintComponent(g)
+    private fun paintPreview(g: Graphics) {
         frame?.let { g.drawImage(it, 0, 0, width, height, null) }
         if (message.isNotEmpty()) { g.color = awtColor("ForegroundNormal"); g.drawString(message, 12, 24) }
     }
@@ -244,6 +334,7 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
         check(SwingUtilities.isEventDispatchThread())
         if (closed) return
         closed = true
+        detachPointer()
         onLayersChanged = null
         timer.stop()
         worker.execute {

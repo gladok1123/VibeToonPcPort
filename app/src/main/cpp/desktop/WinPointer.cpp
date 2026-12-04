@@ -1,0 +1,169 @@
+// HWND subclass and POINTER APIs run on the HWND owner thread. No GL work here.
+#include <windows.h>
+#include <commctrl.h>
+#include <jawt.h>
+#include <jawt_md.h>
+#include <jni.h>
+#include <atomic>
+#include <mutex>
+#include <unordered_map>
+#include "desktop/PointerPolicy.h"
+
+namespace {
+struct Adapter {
+    HWND hwnd; JavaVM* vm; jobject receiver; jmethodID eventMethod; jmethodID statusMethod;
+    HHOOK hook = nullptr; uintptr_t cookie = 0; bool installed = false;
+    UINT32 active = 0; bool hasActive = false; int kind = 0, eraser = 0;
+    float x = 0, y = 0, pressure = 1, tiltX = 0, tiltY = 0;
+};
+std::mutex mutex;
+std::unordered_map<HWND, Adapter*> adapters;
+std::atomic<uintptr_t> nextCookie{1};
+UINT controlMessage() { static UINT msg = RegisterWindowMessageW(L"VibeToon.PointerAdapter.Control.v1"); return msg; }
+
+struct Env {
+    JavaVM* vm; JNIEnv* env = nullptr; bool attached = false;
+    explicit Env(JavaVM* v) : vm(v) {
+        if (vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) == JNI_EDETACHED)
+            attached = vm->AttachCurrentThread(reinterpret_cast<void**>(&env), nullptr) == JNI_OK;
+    }
+    ~Env() { if (attached) vm->DetachCurrentThread(); }
+};
+void status(Adapter* a, bool ok) {
+    Env e(a->vm); if (!e.env) return;
+    e.env->CallVoidMethod(a->receiver, a->statusMethod, ok ? JNI_TRUE : JNI_FALSE);
+    if (e.env->ExceptionCheck()) e.env->ExceptionClear();
+}
+void emit(Adapter* a, int phase) {
+    Env e(a->vm); if (!e.env) return;
+    e.env->CallVoidMethod(a->receiver, a->eventMethod, phase, static_cast<jint>(a->active), a->kind, a->eraser,
+        a->x, a->y, a->pressure, a->tiltX, a->tiltY);
+    if (e.env->ExceptionCheck()) e.env->ExceptionClear();
+}
+void destroy(Adapter* a) {
+    { std::lock_guard<std::mutex> lock(mutex); auto i = adapters.find(a->hwnd); if (i != adapters.end() && i->second == a) adapters.erase(i); }
+    if (a->hook) { UnhookWindowsHookEx(a->hook); a->hook = nullptr; }
+    Env e(a->vm); if (e.env) e.env->DeleteGlobalRef(a->receiver);
+    delete a;
+}
+LRESULT CALLBACK subclass(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR data) {
+    auto* a = reinterpret_cast<Adapter*>(data);
+    if (msg == controlMessage() && wp == 2 && static_cast<uintptr_t>(lp) == a->cookie) {
+        if (a->hasActive) { emit(a, 3); a->hasActive = false; }
+        RemoveWindowSubclass(hwnd, subclass, id);
+        LRESULT result = DefSubclassProc(hwnd, msg, wp, lp); destroy(a); return result;
+    }
+    if (msg == controlMessage() && wp == 3 && static_cast<uintptr_t>(lp) == a->cookie) { status(a, true); return 0; }
+    if (msg == WM_NCDESTROY) {
+        if (a->hasActive) { emit(a, 3); a->hasActive = false; }
+        RemoveWindowSubclass(hwnd, subclass, id);
+        LRESULT result = DefSubclassProc(hwnd, msg, wp, lp); destroy(a); return result;
+    }
+    if (msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST && vt::pointer::promotedMouse(static_cast<uintptr_t>(GetMessageExtraInfo()))) return 0;
+    if (msg == WM_POINTERDOWN || msg == WM_POINTERUPDATE || msg == WM_POINTERUP || msg == WM_POINTERCAPTURECHANGED) {
+        const UINT32 pid = GET_POINTERID_WPARAM(wp);
+        if (msg == WM_POINTERCAPTURECHANGED) {
+            if (a->hasActive && a->active == pid) { emit(a, 3); a->hasActive = false; return 0; }
+            return DefSubclassProc(hwnd, msg, wp, lp);
+        }
+        POINTER_INPUT_TYPE type; POINTER_INFO info{};
+        if (!GetPointerType(pid, &type) || !GetPointerInfo(pid, &info)) {
+            if (a->hasActive && a->active == pid) { emit(a, 3); a->hasActive = false; return 0; }
+            return DefSubclassProc(hwnd, msg, wp, lp);
+        }
+        // Mouse stays on the AWT mouse path. Touch and pen take the pointer path.
+        if (type != PT_PEN && type != PT_TOUCH) return DefSubclassProc(hwnd, msg, wp, lp);
+        if (msg == WM_POINTERDOWN) {
+            if (a->hasActive) return 0;
+            a->active = pid; a->hasActive = true; a->kind = type == PT_PEN ? 0 : 2; a->eraser = 0;
+        } else if (!a->hasActive || a->active != pid) return 0;
+        POINT p = info.ptPixelLocation; RECT rect{};
+        if (!ScreenToClient(hwnd, &p) || !GetClientRect(hwnd, &rect) || rect.right <= 0 || rect.bottom <= 0) {
+            emit(a, 3); a->hasActive = false; return 0;
+        }
+        a->x = static_cast<float>(p.x) / rect.right; a->y = static_cast<float>(p.y) / rect.bottom;
+        a->pressure = 1.f; a->tiltX = a->tiltY = 0.f;
+        if (type == PT_PEN) {
+            POINTER_PEN_INFO pen{};
+            if (!GetPointerPenInfo(pid, &pen)) { emit(a, 3); a->hasActive = false; return 0; }
+            a->pressure = vt::pointer::pressure((pen.penMask & PEN_MASK_PRESSURE) != 0, pen.pressure);
+            a->tiltX = vt::pointer::tilt((pen.penMask & PEN_MASK_TILT_X) != 0, pen.tiltX);
+            a->tiltY = vt::pointer::tilt((pen.penMask & PEN_MASK_TILT_Y) != 0, pen.tiltY);
+            if (msg == WM_POINTERDOWN) a->eraser = vt::pointer::eraser(pen.penFlags) ? 1 : 0;
+        }
+        const bool cancel = (info.pointerFlags & POINTER_FLAG_CANCELED) != 0;
+        const int phase = cancel ? 3 : msg == WM_POINTERDOWN ? 0 : msg == WM_POINTERUP ? 2 : 1;
+        emit(a, phase);
+        if (phase == 2 || phase == 3) a->hasActive = false;
+        return 0;
+    }
+    return DefSubclassProc(hwnd, msg, wp, lp);
+}
+LRESULT CALLBACK installHook(int code, WPARAM wp, LPARAM lp) {
+    if (code >= 0) {
+        auto* m = reinterpret_cast<CWPSTRUCT*>(lp);
+        Adapter* a = nullptr;
+        { std::lock_guard<std::mutex> lock(mutex); auto it = adapters.find(m->hwnd); if (it != adapters.end()) a = it->second; }
+        if (a && !a->installed && m->message == controlMessage() && m->wParam == 1 && static_cast<uintptr_t>(m->lParam) == a->cookie) {
+            const bool ok = SetWindowSubclass(a->hwnd, subclass, 1, reinterpret_cast<DWORD_PTR>(a)) != FALSE;
+            a->installed = ok;
+            HHOOK h = a->hook; a->hook = nullptr; if (h) UnhookWindowsHookEx(h);
+            status(a, ok);
+            if (!ok) destroy(a);
+        } else if (a && !a->installed && m->message == WM_NCDESTROY) {
+            status(a, false); destroy(a);
+        }
+    }
+    return CallNextHookEx(nullptr, code, wp, lp);
+}
+void fail(JNIEnv* env, const char* text) {
+    jclass cls = env->FindClass("java/lang/IllegalStateException"); if (cls) env->ThrowNew(cls, text);
+}
+}
+
+extern "C" JNIEXPORT jlong JNICALL Java_com_vibetoon_desktop_NativeSmoke_installPointerAdapter(JNIEnv* env, jobject, jobject component, jobject receiver) {
+    JAWT awt{}; awt.version = JAWT_VERSION_1_4;
+    if (!JAWT_GetAWT(env, &awt)) { fail(env, "JAWT unavailable"); return 0; }
+    JAWT_DrawingSurface* surface = awt.GetDrawingSurface(env, component);
+    if (!surface) { fail(env, "No heavyweight drawing surface"); return 0; }
+    HWND hwnd = nullptr;
+    if (!(surface->Lock(surface) & JAWT_LOCK_ERROR)) {
+        JAWT_DrawingSurfaceInfo* info = surface->GetDrawingSurfaceInfo(surface);
+        if (info) { hwnd = static_cast<JAWT_Win32DrawingSurfaceInfo*>(info->platformInfo)->hwnd; surface->FreeDrawingSurfaceInfo(info); }
+        surface->Unlock(surface);
+    }
+    awt.FreeDrawingSurface(surface);
+    if (!hwnd || !IsWindow(hwnd) || !controlMessage()) { fail(env, "No valid canvas HWND"); return 0; }
+    jclass cls = env->GetObjectClass(receiver);
+    jmethodID event = env->GetMethodID(cls, "onNativePointer", "(IIIIFFFFF)V");
+    jmethodID result = env->GetMethodID(cls, "onNativePointerStatus", "(Z)V");
+    env->DeleteLocalRef(cls);
+    if (!event || !result) return 0;
+    auto* a = new Adapter{}; a->hwnd = hwnd; a->eventMethod = event; a->statusMethod = result;
+    env->GetJavaVM(&a->vm); a->receiver = env->NewGlobalRef(receiver); a->cookie = nextCookie.fetch_add(1);
+    if (!a->receiver) { delete a; return 0; }
+    { std::lock_guard<std::mutex> lock(mutex); if (adapters.count(hwnd)) { env->DeleteGlobalRef(a->receiver); delete a; fail(env, "Pointer adapter already installed"); return 0; } adapters[hwnd] = a; }
+    const DWORD thread = GetWindowThreadProcessId(hwnd, nullptr);
+    a->hook = SetWindowsHookExW(WH_CALLWNDPROC, installHook, nullptr, thread);
+    if (!a->hook || !PostMessageW(hwnd, controlMessage(), 1, static_cast<LPARAM>(a->cookie))) {
+        destroy(a); fail(env, "Unable to schedule pointer subclass on HWND thread"); return 0;
+    }
+    return static_cast<jlong>(a->cookie);
+}
+extern "C" JNIEXPORT void JNICALL Java_com_vibetoon_desktop_NativeSmoke_removePointerAdapter(JNIEnv*, jobject, jlong cookie) {
+    std::lock_guard<std::mutex> lock(mutex);
+    for (const auto& item : adapters) if (item.second->cookie == static_cast<uintptr_t>(cookie)) {
+        PostMessageW(item.first, controlMessage(), 2, static_cast<LPARAM>(item.second->cookie)); return;
+    }
+}
+
+// Test-only probe: a fabricated ID must be rejected by GetPointerInfo; acknowledgement
+// is posted behind it on the same HWND queue. This cannot emulate real pen input.
+extern "C" JNIEXPORT jboolean JNICALL Java_com_vibetoon_desktop_NativeSmoke_probePointerAdapter(JNIEnv*, jobject, jlong cookie) {
+    std::lock_guard<std::mutex> lock(mutex);
+    for (const auto& item : adapters) if (item.second->cookie == static_cast<uintptr_t>(cookie)) {
+        return PostMessageW(item.first, WM_POINTERDOWN, 0, 0) &&
+            PostMessageW(item.first, controlMessage(), 3, static_cast<LPARAM>(item.second->cookie)) ? JNI_TRUE : JNI_FALSE;
+    }
+    return JNI_FALSE;
+}

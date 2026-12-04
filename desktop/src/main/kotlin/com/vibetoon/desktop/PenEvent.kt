@@ -1,6 +1,6 @@
 package com.vibetoon.desktop
 
-/** Synthetic contract only: the OS adapter and screen-to-layer transform are not implemented. */
+/** Wire contract for the experimental Windows pointer and mouse adapters. */
 internal enum class PenPhase(val wire: Int) { DOWN(0), MOVE(1), UP(2), CANCEL(3) }
 internal enum class PointerKind(val wire: Int) { PEN(0), MOUSE(1), TOUCH(2) }
 

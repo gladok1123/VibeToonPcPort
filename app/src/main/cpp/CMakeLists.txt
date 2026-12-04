@@ -20,13 +20,13 @@ if(WIN32)
     find_path(KHRONOS_INCLUDE_DIR NAMES EGL/egl.h
         HINTS "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/include" REQUIRED)
     add_library(vibetoon_native SHARED
-        desktop/DesktopBridge.cpp desktop/DesktopGlHost.cpp jni/RenderBridge.cpp
+        desktop/DesktopBridge.cpp desktop/DesktopGlHost.cpp desktop/WinPointer.cpp jni/RenderBridge.cpp
         render/GlUtil.cpp render/Renderer.cpp render/Paint.cpp render/UploadQueue.cpp)
     target_include_directories(vibetoon_native PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR} ${JNI_INCLUDE_DIRS} ${KHRONOS_INCLUDE_DIR})
     target_link_libraries(vibetoon_native PRIVATE
-        unofficial::angle::libEGL unofficial::angle::libGLESv2)
-    target_compile_definitions(vibetoon_native PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+        unofficial::angle::libEGL unofficial::angle::libGLESv2 ${JAVA_AWT_LIBRARY} comctl32 user32)
+    target_compile_definitions(vibetoon_native PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0602)
     add_executable(angle_window_smoke desktop/AngleSmoke.cpp)
     target_include_directories(angle_window_smoke PRIVATE ${KHRONOS_INCLUDE_DIR})
     target_link_libraries(angle_window_smoke PRIVATE unofficial::angle::libEGL unofficial::angle::libGLESv2 user32)
@@ -36,6 +36,10 @@ if(WIN32)
     # The test uses assert(); Release builds must not disable it.
     target_compile_options(PaintBackupPolicyTest PRIVATE /UNDEBUG)
     add_test(NAME PaintBackupPolicy COMMAND PaintBackupPolicyTest)
+    add_executable(PointerPolicyTest ../../test/cpp/PointerPolicyTest.cpp)
+    target_include_directories(PointerPolicyTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_options(PointerPolicyTest PRIVATE /UNDEBUG)
+    add_test(NAME PointerPolicy COMMAND PointerPolicyTest)
     # Isolated SDK file adapter smoke: sparse I/O, not a PSD parser test.
     set(PSD_SDK_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/third_party/psd_sdk/src)
     add_executable(Win32FileTest ../../test/cpp/Win32FileTest.cpp psd/Win32File.cpp

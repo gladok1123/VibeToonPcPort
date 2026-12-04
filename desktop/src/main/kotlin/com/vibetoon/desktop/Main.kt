@@ -60,17 +60,26 @@ fun main(args: Array<String>) = application {
                     while (preview.latestLayerPanel.error == null && attempts++ < 100) delay(100)
                     check(preview.latestLayerPanel.selectedIndex == target && preview.latestLayerPanel.error != null) { "Invalid selection changed state" }
                     val signature = preview.frameSignature
-                    SwingUtilities.invokeLater {
-                        val x = preview.width / 2; val y = preview.height / 2
-                        preview.dispatchEvent(java.awt.event.MouseEvent(preview, java.awt.event.MouseEvent.MOUSE_PRESSED,
-                            System.currentTimeMillis(), java.awt.event.InputEvent.BUTTON1_DOWN_MASK, x, y, 1, false, java.awt.event.MouseEvent.BUTTON1))
-                        preview.dispatchEvent(java.awt.event.MouseEvent(preview, java.awt.event.MouseEvent.MOUSE_RELEASED,
-                            System.currentTimeMillis(), 0, x, y, 1, false, java.awt.event.MouseEvent.BUTTON1))
-                    }
+                    check(preview.pointerInstalled) { "HWND pointer adapter did not install" }
+                    val statusBefore = preview.pointerStatusCount
+                    check(preview.probePointer()) { "Could not post pointer probe" }
+                    attempts = 0
+                    while (preview.pointerStatusCount <= statusBefore && attempts++ < 100) delay(100)
+                    check(preview.pointerStatusCount > statusBefore) { "HWND subclass probe not acknowledged" }
+                    SwingUtilities.invokeLater { preview.syntheticMouse(preview.width / 2, preview.height / 2) }
                     attempts = 0
                     while (preview.frameSignature == signature && attempts++ < 100) delay(100)
                     check(preview.frameSignature != signature) { "Synthetic mouse stroke did not update frame: ${preview.latestLayerPanel.error}" }
-                    println("PSD selection and synthetic mouse event/drawFrame smoke OK; no real pointer or composition verified")
+                    attempts = 0
+                    while (preview.strokePending() && attempts++ < 100) delay(100)
+                    check(!preview.strokePending()) { "Synthetic mouse stroke did not finish" }
+                    val afterMouse = preview.frameSignature
+                    preview.onNativePointer(0, 17, 0, 1, .5f, .5f, 1f, 20f, -20f)
+                    preview.onNativePointer(2, 17, 0, 1, .5f, .5f, 1f, 20f, -20f)
+                    attempts = 0
+                    while (preview.frameSignature == afterMouse && attempts++ < 100) delay(100)
+                    check(preview.frameSignature != afterMouse) { "Synthetic native pen route failed: ${preview.latestLayerPanel.error}" }
+                    println("PSD selection, HWND invalid-pointer probe, synthetic pen eraser and mouse/drawFrame smoke OK; no real pointer or composition verified")
                 }
                 val before = preview.framesCompleted
                 state.size = androidx.compose.ui.unit.DpSize(800.dp, 600.dp)
@@ -95,7 +104,7 @@ fun main(args: Array<String>) = application {
         }
         MaterialTheme(colors = CatppuccinTheme.colors) {
             Column(Modifier.fillMaxSize().background(MaterialTheme.colors.background)) {
-                Text(if (psdPath != null) "Isolated preview · mouse experiment · edits discarded on layer change/close" else "VibeToon · preview shell")
+                Text(if (psdPath != null) "Isolated preview · experimental pointer · edits discarded on layer change/close" else "VibeToon · preview shell")
                 Row(Modifier.weight(1f).fillMaxSize()) {
                     EditorToolbar(tool, psdPath != null && !triangle) { chosen ->
                         tool = chosen
