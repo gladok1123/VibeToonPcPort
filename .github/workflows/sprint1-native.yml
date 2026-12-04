@@ -15,6 +15,7 @@ on:
       - '*gradle*'
       - 'vcpkg.json'
       - '.github/workflows/sprint1-native.yml'
+      - '.gitattributes'
 permissions:
   contents: read
   checks: write

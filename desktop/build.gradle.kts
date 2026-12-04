@@ -39,7 +39,7 @@ tasks.register<JavaExec>("psdComposeSmoke") {
 
 // Native integration tests use the same local DLL search path as desktop:run.
 tasks.withType<Test>().configureEach {
-    testLogging { events("passed", "skipped", "failed") }
+    testLogging { events("passed", "skipped", "failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
     val nativeDir = rootProject.layout.projectDirectory.dir("out/native/Release").asFile
     systemProperty("vibetoon.native.dir", nativeDir.absolutePath)
     systemProperty("vibetoon.fixture.dir", rootProject.layout.projectDirectory.dir("fixtures/psd").asFile.absolutePath)

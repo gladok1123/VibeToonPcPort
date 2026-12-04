@@ -1,0 +1,2 @@
+# Keep vendored upstream assets byte-identical, including on Windows checkouts.
+/desktop/src/main/resources/assets/** -text
