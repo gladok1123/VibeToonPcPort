@@ -16,6 +16,7 @@ $inputs = [ordered]@{
     'licenses/ANGLE.txt' = (Join-Path $angle 'share/angle/copyright')
     'licenses/PSD-SDK.txt' = (Join-Path $root 'app/src/main/cpp/third_party/psd_sdk/LICENSE')
     'licenses/JCodec.txt' = (Join-Path $root 'desktop/src/main/resources/licenses/jcodec/LICENSE')
+    'licenses/JSR305.txt' = (Join-Path $root 'desktop/src/main/resources/licenses/jsr305/LICENSE')
     'licenses/Apache-2.0.txt' = (Join-Path $root 'desktop/src/main/resources/licenses/apache-2.0/LICENSE')
     'licenses/Catppuccin.txt' = (Join-Path $root 'desktop/src/main/resources/assets/catppuccin/LICENSE')
     'licenses/Tabler.txt' = (Join-Path $root 'desktop/src/main/resources/assets/tabler/LICENSE')
@@ -41,7 +42,7 @@ if (!(Get-ChildItem -LiteralPath $app -Recurse -Filter 'vibetoon_native.dll' -Fi
 foreach ($name in @('libEGL.dll', 'libGLESv2.dll', 'LICENSE', 'THIRD_PARTY_NOTICES.txt')) { Copy-Item -LiteralPath $inputs[$name] -Destination (Join-Path $app $name) -Force }
 $licenses = Join-Path $app 'licenses'
 New-Item -ItemType Directory -Force $licenses | Out-Null
-foreach ($name in @('licenses/ANGLE.txt', 'licenses/PSD-SDK.txt', 'licenses/JCodec.txt', 'licenses/Apache-2.0.txt', 'licenses/Catppuccin.txt', 'licenses/Tabler.txt')) {
+foreach ($name in @('licenses/ANGLE.txt', 'licenses/PSD-SDK.txt', 'licenses/JCodec.txt', 'licenses/JSR305.txt', 'licenses/Apache-2.0.txt', 'licenses/Catppuccin.txt', 'licenses/Tabler.txt')) {
     Copy-Item -LiteralPath $inputs[$name] -Destination (Join-Path $app $name) -Force
 }
 # Sorted relative inventory verifies contents; it does not claim byte-for-byte reproducible JVM builds.
