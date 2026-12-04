@@ -1,10 +1,13 @@
 """Compare physical PSD records by index; missing SDK fields remain unverified."""
 import argparse
 import json
+import sys
 import unicodedata
 from pathlib import Path
 
 def main():
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
     p = argparse.ArgumentParser(); p.add_argument("reference"); p.add_argument("got"); p.add_argument("--output")
     args = p.parse_args()
     ref = json.loads(Path(args.reference).read_text(encoding="utf-8"))
