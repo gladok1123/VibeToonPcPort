@@ -17,6 +17,11 @@ Upstream `app/src/main/cpp/render/Paint.cpp` (Git blob `f86353769c0637b778b2f2c8
 
 ## Проверка
 
-Добавлены JVM-тесты wire-кодов и границ/NaN. `PenHostSmoke` проверяет JNI validation и последовательности, один brush и eraser, cancel/restore, отказ замены при штрихе и вызова с неверного потока, реальную lazy сборку `kCopyFrag` с успешной проверкой копии и изменения readback от обычного `drawFrame`; внутренних зафиксированных и остаточных GL ошибок не допускает. CI ожидается; synthetic события/ANGLE D3D11 на CI не заменяют физическое перо, реальный GPU, дисплей или DPI. GLSL shader backup check не доказывает визуальное качество и весь спектр GPU/режимов.
+Добавлены JVM-тесты wire-кодов и границ/NaN. `PenHostSmoke` проверяет JNI validation и последовательности, один brush и eraser, cancel/restore, отказ замены при штрихе и вызова с неверного потока, реальную lazy сборку `kCopyFrag` с успешной проверкой копии и изменения readback от обычного `drawFrame`; внутренних зафиксированных и остаточных GL ошибок не допускает. Windows CI результат указан ниже; synthetic события/ANGLE D3D11 на CI не заменяют физическое перо, реальный GPU, дисплей или DPI. GLSL shader backup check не доказывает визуальное качество и весь спектр GPU/режимов.
 
 Открыто: физическое перо и Windows Ink; замена текстуры во время штриха вне блокированного host пути и реальное пересоздание GL-контекста; визуал SVG/контраст и ручные клики; StagedZip junction/reparse/гонки/ACL/ZIP-бомбы; `LayerRecord.has_alpha`, утечки, Android API/R8 и 57 методов; физические GPU, DPI, ручное закрытие и 30-минутная RAM/VRAM проверка S1; runtime Desktop UI i18n parity. S3 snapshot не дисковая персистенция.
+
+
+## Результат Windows CI
+
+[47364068216](https://github.com/wsplrt/VibeToonPcPort/actions/runs/47364068216) на `6e652daaeef9038f09e460ace4b2847e51c0bc1e` — **success**. `PenEventTest` (2 теста) и `PenHostSmoke` прошли: связанная программа copy, выбранный shader backup, brush/eraser/cancel и различие пикселей штатного drawFrame, проверки последовательности, потока и host-запрета замены, отсутствие замеченных GL ошибок. Domain/desktop тесты, проверка хешей ресурсов, PSD host и Compose process smokes также прошли. Лог сообщает `ANGLE (Microsoft, Microsoft Basic Render Driver ... Direct3D11 ...)`; принудительный выбор WARP в конфигурации не задаётся, поэтому точный backend не утверждаем. Физическое перо и GPU не проверялись. Эта запись добавлена последующим только документационным коммитом.
