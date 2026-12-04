@@ -73,10 +73,10 @@ jobs:
             $bin = Join-Path $installed 'x64-windows/bin'
             Copy-Item (Join-Path $bin '*.dll') 'out/native/Release/'
             $env:PATH = "$env:GITHUB_WORKSPACE/out/native/Release;$env:PATH"
-            Run 'compile JNI Java smoke' { javac -d out/jni-test desktop/src/test/java/com/vibetoon/desktop/NativeSmoke.java }
-            Run 'compile DirectBuffer JNI smoke' { javac -d out/jni-test desktop/src/test/java/com/vibetoon/nativebridge/RenderNative.java desktop/src/test/java/com/vibetoon/desktop/RenderDirectSmoke.java }
+            Run 'compile JNI Java smoke' { javac -d out/jni-test desktop/jni-smoke/java/com/vibetoon/desktop/NativeSmoke.java }
+            Run 'compile DirectBuffer JNI smoke' { javac -d out/jni-test desktop/jni-smoke/java/com/vibetoon/nativebridge/RenderNative.java desktop/jni-smoke/java/com/vibetoon/desktop/RenderDirectSmoke.java }
             Run 'DirectBuffer JNI smoke' { java -cp out/jni-test com.vibetoon.desktop.RenderDirectSmoke "$env:GITHUB_WORKSPACE/out/native/Release" }
-            Run 'compile PSD JNI smoke' { javac -encoding UTF-8 -d out/jni-test desktop/src/test/java/com/vibetoon/nativebridge/LayerInfo.java desktop/src/test/java/com/vibetoon/nativebridge/PsdNative.java desktop/src/test/java/com/vibetoon/desktop/PsdJniSmoke.java }
+            Run 'compile PSD JNI smoke' { javac -encoding UTF-8 -d out/jni-test desktop/jni-smoke/java/com/vibetoon/nativebridge/LayerInfo.java desktop/jni-smoke/java/com/vibetoon/nativebridge/PsdNative.java desktop/jni-smoke/java/com/vibetoon/desktop/PsdJniSmoke.java }
             $stressHash = (Get-Content fixtures/psd/stress-60.reference.json -Raw -Encoding utf8 | ConvertFrom-Json).rgba_premultiplied_sha256
             Run 'PSD JNI stress smoke' { java -cp out/jni-test com.vibetoon.desktop.PsdJniSmoke "$env:GITHUB_WORKSPACE/out/native/Release" fixtures/psd/test.psd fixtures/psd/stress-60.psd $stressHash }
             Run 'JNI ping' { java -cp out/jni-test com.vibetoon.desktop.NativeSmoke "$env:GITHUB_WORKSPACE/out/native/Release" }

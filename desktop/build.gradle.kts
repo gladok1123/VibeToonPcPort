@@ -28,3 +28,13 @@ listOf("triangle", "renderer").forEach { mode ->
         args("--${mode}-smoke")
     }
 }
+
+// Native integration tests use the same local DLL search path as desktop:run.
+tasks.withType<Test>().configureEach {
+    val nativeDir = rootProject.layout.projectDirectory.dir("out/native/Release").asFile
+    systemProperty("vibetoon.native.dir", nativeDir.absolutePath)
+    systemProperty("vibetoon.fixture.dir", rootProject.layout.projectDirectory.dir("fixtures/psd").asFile.absolutePath)
+    if (System.getProperty("os.name").startsWith("Windows")) {
+        environment("PATH", "${nativeDir.absolutePath};${System.getenv("PATH") ?: ""}")
+    }
+}
