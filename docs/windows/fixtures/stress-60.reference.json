@@ -1,0 +1,24 @@
+{
+  "generator": "psd-tools 1.10.13 / Pillow 11.3.0",
+  "size": [
+    4800,
+    7000
+  ],
+  "pixel_layers": 60,
+  "tree_nodes": 62,
+  "name": "Слой 00 🎨",
+  "blend_mode": "mul ",
+  "bbox": [
+    10,
+    10,
+    26,
+    22
+  ],
+  "alpha_extrema": [
+    0,
+    255
+  ],
+  "partial_alpha": true,
+  "rgba_premultiplied_sha256": "1d69b7f7383ef7e3640e9bb908c14f8176b639bfaadf082a8a6360af28dab83f",
+  "file_sha256": "67b091a36838bf9ca5d3dc3e4072aa7c9244fd1fe4ff12b44f79ce20846b9a12"
+}
