@@ -25,5 +25,7 @@ object NativeSmoke {
     external fun installPointerAdapter(canvas: java.awt.Canvas, receiver: RendererPreview): Long
     external fun removePointerAdapter(cookie: Long)
     external fun probePointerAdapter(cookie: Long): Boolean
+    external fun pointerAdapterRegistered(cookie: Long): Boolean
+    external fun injectContextLossForSmoke(host: Long)
     external fun closeHost(host: Long)
 }

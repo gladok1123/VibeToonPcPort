@@ -13,6 +13,7 @@ bool checkGl(const char* where);
 #ifdef _WIN32
 // Monotonic per-thread count, including errors consumed by nested checkGl calls.
 uint64_t observedGlErrors();
+uint64_t observedGlContextLosses();
 #endif
 
 }  // namespace vt

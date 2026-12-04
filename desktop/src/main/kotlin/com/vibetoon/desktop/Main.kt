@@ -79,12 +79,38 @@ fun main(args: Array<String>) = application {
                     attempts = 0
                     while (preview.frameSignature == afterMouse && attempts++ < 100) delay(100)
                     check(preview.frameSignature != afterMouse) { "Synthetic native pen route failed: ${preview.latestLayerPanel.error}" }
+                    val beforeLoss = preview.recoveryCount
+                    val beforeLossFrames = preview.framesCompleted
+                    val selectedBeforeLoss = preview.latestLayerPanel.selectedIndex
+                    preview.injectContextLossForSmoke()
+                    attempts = 0
+                    while ((preview.recoveryCount <= beforeLoss || preview.framesCompleted <= beforeLossFrames) && attempts++ < 150) delay(100)
+                    check(preview.recoveryCount > beforeLoss && preview.framesCompleted > beforeLossFrames &&
+                        preview.latestLayerPanel.selectedIndex == selectedBeforeLoss &&
+                        preview.latestLayerPanel.error?.contains("unsaved preview edits were lost") == true) {
+                        "Injected context loss did not recover: ${preview.lastError} ${preview.latestLayerPanel.error}"
+                    }
                     val beforeRemove = preview.pointerStatusCount
                     preview.releasePointerForSmoke()
                     attempts = 0
                     while (preview.pointerStatusCount <= beforeRemove && attempts++ < 100) delay(100)
                     check(preview.pointerStatusCount > beforeRemove && !preview.pointerInstalled) { "HWND subclass removal was not acknowledged" }
-                    println("PSD selection, HWND invalid-pointer probe/removal, synthetic pen eraser and mouse/drawFrame smoke OK; no real pointer or composition verified")
+                    val raceReceiver = RendererPreview()
+                    val cookies = mutableListOf<Long>()
+                    repeat(16) { i ->
+                        val window = java.awt.Frame("Pointer lifecycle smoke")
+                        val canvas = java.awt.Canvas()
+                        window.add(canvas); window.setSize(20, 20); window.addNotify()
+                        val cookie = NativeSmoke.installPointerAdapter(canvas, raceReceiver)
+                        cookies += cookie
+                        if (i % 2 == 0) NativeSmoke.removePointerAdapter(cookie)
+                        window.dispose()
+                    }
+                    attempts = 0
+                    while (cookies.any { NativeSmoke.pointerAdapterRegistered(it) } && attempts++ < 100) delay(100)
+                    check(cookies.none { NativeSmoke.pointerAdapterRegistered(it) }) { "Pointer adapter remained registered after window disposal" }
+                    raceReceiver.close()
+                    println("PSD selection, HWND install/destroy race, synthetic injected loss recovery and pointer/mouse drawFrame smoke OK; no real pointer or device loss verified")
                 }
                 val before = preview.framesCompleted
                 state.size = androidx.compose.ui.unit.DpSize(800.dp, 600.dp)

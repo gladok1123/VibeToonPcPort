@@ -6,8 +6,24 @@
 #include <cmath>
 #include "render/GlUtil.h"
 #include <sstream>
+#include <mutex>
+#include <unordered_map>
 
 namespace {
+std::mutex displayMutex;
+std::unordered_map<EGLDisplay, unsigned> displayUsers;
+bool retainDisplay(EGLDisplay display) {
+    std::lock_guard<std::mutex> guard(displayMutex);
+    auto it = displayUsers.find(display);
+    if (it != displayUsers.end()) { ++it->second; return true; }
+    if (!eglInitialize(display, nullptr, nullptr)) return false;
+    displayUsers.emplace(display, 1); return true;
+}
+void releaseDisplay(EGLDisplay display) {
+    std::lock_guard<std::mutex> guard(displayMutex);
+    auto it = displayUsers.find(display);
+    if (it != displayUsers.end() && --it->second == 0) { displayUsers.erase(it); eglTerminate(display); }
+}
 constexpr int kMaxPreviewSize = 4096;
 bool validSize(int w, int h) { return w > 0 && h > 0 && w <= kMaxPreviewSize && h <= kMaxPreviewSize; }
 std::string eglError(const char* what) {
@@ -24,7 +40,8 @@ bool DesktopGlHost::initialize(int width, int height, std::string& error, bool t
     if (!getPlatformDisplay) { error = "eglGetPlatformDisplayEXT unavailable"; return false; }
     const EGLint attrs[] = {EGL_PLATFORM_ANGLE_TYPE_ANGLE, EGL_PLATFORM_ANGLE_TYPE_D3D11_ANGLE, EGL_NONE};
     display_ = getPlatformDisplay(EGL_PLATFORM_ANGLE_ANGLE, EGL_DEFAULT_DISPLAY, attrs);
-    if (display_ == EGL_NO_DISPLAY || !eglInitialize(display_, nullptr, nullptr)) { error = eglError("eglInitialize D3D11"); return false; }
+    if (display_ == EGL_NO_DISPLAY || !retainDisplay(display_)) { error = eglError("eglInitialize D3D11"); return false; }
+    displayRetained_ = true;
     if (!eglBindAPI(EGL_OPENGL_ES_API)) { error = eglError("eglBindAPI"); return false; }
     const EGLint configAttrs[] = {EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT,
         EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8, EGL_NONE};
@@ -49,21 +66,38 @@ bool DesktopGlHost::initialize(int width, int height, std::string& error, bool t
     return true;
 }
 
+bool DesktopGlHost::lostFailure(std::string& error) {
+    contextLost_ = true;
+    error = "EGL_CONTEXT_LOST: recreate host and reload source; unsaved preview edits are lost";
+    return false;
+}
+bool DesktopGlHost::eglFailure(const char* operation, std::string& error) {
+    const EGLint code = eglGetError();
+    if (code == EGL_CONTEXT_LOST || code == EGL_BAD_CONTEXT || code == EGL_BAD_SURFACE) return lostFailure(error);
+    std::ostringstream out; out << operation << " (EGL error 0x" << std::hex << code << ")"; error = out.str();
+    return false;
+}
+bool DesktopGlHost::injectContextLossForSmoke(std::string& error) {
+    if (!onOwnerThread()) { error = "GL host called from wrong thread"; return false; }
+    contextLost_ = true; return true;
+}
 bool DesktopGlHost::makeCurrent(std::string& error) {
     if (!onOwnerThread()) { error = "GL host called from wrong thread"; return false; }
-    if (display_ == EGL_NO_DISPLAY || context_ == EGL_NO_CONTEXT || surface_ == EGL_NO_SURFACE ||
-        !eglMakeCurrent(display_, surface_, surface_, context_)) { error = eglError("eglMakeCurrent"); return false; }
+    if (contextLost_) return lostFailure(error);
+    if (display_ == EGL_NO_DISPLAY || context_ == EGL_NO_CONTEXT || surface_ == EGL_NO_SURFACE) return lostFailure(error);
+    if (!eglMakeCurrent(display_, surface_, surface_, context_)) return eglFailure("eglMakeCurrent", error);
     return true;
 }
 
 bool DesktopGlHost::resize(int width, int height, std::string& error) {
     if (!onOwnerThread()) { error = "GL host called from wrong thread"; return false; }
     if (!validSize(width, height)) { error = "invalid preview size (1..4096)"; return false; }
+    if (contextLost_) return lostFailure(error);
     if (width == width_ && height == height_ && surface_ != EGL_NO_SURFACE) return makeCurrent(error);
     const EGLint attrs[] = {EGL_WIDTH, width, EGL_HEIGHT, height, EGL_NONE};
     EGLSurface next = eglCreatePbufferSurface(display_, config_, attrs);
-    if (next == EGL_NO_SURFACE) { error = eglError("eglCreatePbufferSurface"); return false; }
-    if (!eglMakeCurrent(display_, next, next, context_)) { error = eglError("eglMakeCurrent resized surface"); eglDestroySurface(display_, next); return false; }
+    if (next == EGL_NO_SURFACE) return eglFailure("eglCreatePbufferSurface", error);
+    if (!eglMakeCurrent(display_, next, next, context_)) { eglFailure("eglMakeCurrent resized surface", error); eglDestroySurface(display_, next); return false; }
     if (surface_ != EGL_NO_SURFACE) eglDestroySurface(display_, surface_);
     surface_ = next; width_ = width; height_ = height;
     if (rendererInitialized_) renderer_->setViewport(width_, height_);
@@ -74,7 +108,11 @@ bool DesktopGlHost::showLayer(int layerId, int width, int height, const unsigned
     if (!rendererInitialized_) { error = "Renderer is not initialized"; return false; }
     if (!makeCurrent(error)) return false;
     if (strokeActive_) { error = "Cannot replace layer during stroke"; return false; }
-    if (!renderer_->uploadHostLayer(layerId, width, height, rgba, stride)) { error = "Host layer upload failed (size, budget or GL error)"; return false; }
+    const auto lossBefore = vt::observedGlContextLosses();
+    if (!renderer_->uploadHostLayer(layerId, width, height, rgba, stride)) {
+        if (vt::observedGlContextLosses() != lossBefore) return lostFailure(error);
+        error = "Host layer upload failed (size, budget or GL error)"; return false;
+    }
     const int ops[] = {0, layerId, 0, 0};
     const float params[] = {float(width), 0.f, 0.f, float(height), 0.f, 0.f, 1.f, 0.f};
     renderer_->setCanvas(width, height);
@@ -106,11 +144,16 @@ bool DesktopGlHost::penEvent(int phase, int pointerId, int pointerType, int tool
         error = "Invalid pointer sequence"; return false;
     }
     // Detect both directly visible errors and errors consumed by Renderer::checkGl.
-    if (!vt::checkGl("desktop before pen event")) { error = "Pre-existing GL error"; return false; }
+    const auto lossBefore = vt::observedGlContextLosses();
+    if (!vt::checkGl("desktop before pen event")) {
+        if (vt::observedGlContextLosses() != lossBefore) return lostFailure(error);
+        error = "Pre-existing GL error"; return false;
+    }
     const auto before = vt::observedGlErrors();
     if (phase == 0) {
         vt::Renderer::BrushPreset preset;
         if (!renderer_->paintBegin(previewLayer_, tool == 1 ? 2 : 0, 1.f, false, 0.9f, 0.2f, 0.2f, preset, nullptr)) {
+            if (vt::observedGlContextLosses() != lossBefore) return lostFailure(error);
             error = "paintBegin failed"; return false;
         }
         strokeActive_ = true; strokePointer_ = pointerId; strokeType_ = pointerType; strokeTool_ = tool;
@@ -127,6 +170,7 @@ bool DesktopGlHost::penEvent(int phase, int pointerId, int pointerType, int tool
     }
     const bool clean = vt::checkGl("desktop pen event") && vt::observedGlErrors() == before;
     if (!clean) {
+        if (vt::observedGlContextLosses() != lossBefore) return lostFailure(error);
         if (strokeActive_) { std::vector<uint8_t> unused; renderer_->paintEnd(false, unused); }
         strokeActive_ = false; strokePointer_ = strokeType_ = strokeTool_ = -1;
         error = "GL error during pen event"; return false;
@@ -136,8 +180,13 @@ bool DesktopGlHost::penEvent(int phase, int pointerId, int pointerType, int tool
 
 bool DesktopGlHost::render(std::vector<unsigned char>& pixels, bool& needsMore, std::string& error) {
     if (!rendererInitialized_ || !makeCurrent(error)) return false;
-    for (int i = 0; i < 16 && glGetError() != GL_NO_ERROR; ++i) {} // Bound drain on a lost context.
+    for (int i = 0; i < 16; ++i) {
+        const GLenum e = glGetError(); if (e == GL_NO_ERROR) break;
+        if (e == 0x0507) return lostFailure(error);
+    }
+    const auto lossBefore = vt::observedGlContextLosses();
     needsMore = renderer_->drawFrame(); // false means no queued uploads, not an error.
+    if (vt::observedGlContextLosses() != lossBefore) return lostFailure(error);
     return readPixels(pixels, error);
 }
 
@@ -148,6 +197,7 @@ bool DesktopGlHost::readPixels(std::vector<unsigned char>& pixels, std::string& 
     pixels.resize(static_cast<size_t>(width_) * static_cast<size_t>(height_) * 4);
     glReadPixels(0, 0, width_, height_, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
     GLenum status = glGetError();
+    if (status == 0x0507) return lostFailure(error);
     if (status != GL_NO_ERROR) { std::ostringstream out; out << "editor readback GL error 0x" << std::hex << status; error = out.str(); return false; }
     return true;
 }
@@ -184,7 +234,7 @@ bool DesktopGlHost::renderTriangle(std::vector<unsigned char>& pixels, float ang
 void DesktopGlHost::cleanup() {
     if (!onOwnerThread()) { std::fprintf(stderr, "DesktopGlHost: cleanup on wrong thread\n"); return; }
     if (display_ != EGL_NO_DISPLAY) {
-        bool current = context_ != EGL_NO_CONTEXT && surface_ != EGL_NO_SURFACE &&
+        bool current = !contextLost_ && context_ != EGL_NO_CONTEXT && surface_ != EGL_NO_SURFACE &&
             eglMakeCurrent(display_, surface_, surface_, context_) == EGL_TRUE;
         // release also cleans partially initialized Renderer objects when a context exists.
         if (current && triangleVao_) glDeleteVertexArrays(1, &triangleVao_);
@@ -194,7 +244,7 @@ void DesktopGlHost::cleanup() {
         eglMakeCurrent(display_, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
         if (surface_ != EGL_NO_SURFACE) eglDestroySurface(display_, surface_);
         if (context_ != EGL_NO_CONTEXT) eglDestroyContext(display_, context_);
-        eglTerminate(display_);
+        if (displayRetained_) { releaseDisplay(display_); displayRetained_ = false; }
     }
     surface_ = EGL_NO_SURFACE; context_ = EGL_NO_CONTEXT; display_ = EGL_NO_DISPLAY;
 }

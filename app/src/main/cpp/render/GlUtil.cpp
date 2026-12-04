@@ -6,8 +6,9 @@
 
 namespace vt {
 #ifdef _WIN32
-static thread_local uint64_t errorCount = 0;
+static thread_local uint64_t errorCount = 0, contextLossCount = 0;
 uint64_t observedGlErrors() { return errorCount; }
+uint64_t observedGlContextLosses() { return contextLossCount; }
 #endif
 namespace {
 
@@ -67,6 +68,7 @@ bool checkGl(const char* where) {
         clean = false;
 #ifdef _WIN32
         ++errorCount;
+        if (e == 0x0507) ++contextLossCount; // GL_CONTEXT_LOST_KHR
 #endif
     }
     return clean;

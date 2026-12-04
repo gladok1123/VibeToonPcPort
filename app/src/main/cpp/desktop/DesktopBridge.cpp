@@ -104,3 +104,9 @@ extern "C" JNIEXPORT jint JNICALL Java_com_vibetoon_desktop_NativeSmoke_replaceL
         return result;
     } catch (const std::exception& e) { fail(env, e.what()); return -99; }
 }
+
+// Smoke injection marks the host as lost; subsequent calls use the production loss path.
+extern "C" JNIEXPORT void JNICALL Java_com_vibetoon_desktop_NativeSmoke_injectContextLossForSmoke(JNIEnv* env, jobject, jlong handle) {
+    auto* host = from(handle); if (!host) { fail(env, "null host"); return; }
+    std::string error; if (!host->injectContextLossForSmoke(error)) fail(env, error);
+}

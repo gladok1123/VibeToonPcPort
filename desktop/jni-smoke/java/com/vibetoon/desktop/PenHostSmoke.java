@@ -61,5 +61,26 @@ public final class PenHostSmoke {
             check(!Arrays.equals(blank, b.renderHost(fresh)), "stroke failed in new context");
             System.out.println("Checked replacement busy/after end and destroyed/recreated host stroke OK; loss recovery not tested");
         } finally { b.closeHost(fresh); }
+        // Simulate the production loss signal while a stroke is active; another host shares EGLDisplay.
+        long lost = b.createHost(128, 128), peer = b.createHost(128, 128);
+        try {
+            ByteBuffer clear = ByteBuffer.allocateDirect(64 * 64 * 4);
+            b.showLayer(lost, 3, 64, 64, clear, 256);
+            int[] peerBefore = b.renderHost(peer);
+            event(b, lost, 0, 22, 0, 32, 32, 1);
+            b.injectContextLossForSmoke(lost);
+            try { b.renderHost(lost); throw new AssertionError("lost context was accepted"); }
+            catch (IllegalStateException e) { check(e.getMessage().startsWith("EGL_CONTEXT_LOST:"), "loss was not classified"); }
+            try { event(b, lost, 1, 22, 0, 32, 32, 1); throw new AssertionError("lost stroke was accepted"); }
+            catch (IllegalStateException e) { check(e.getMessage().startsWith("EGL_CONTEXT_LOST:"), "lost stroke was not classified"); }
+            b.closeHost(lost); lost = 0;
+            check(Arrays.equals(peerBefore, b.renderHost(peer)), "closing lost host broke peer display");
+            lost = b.createHost(128, 128);
+            b.showLayer(lost, 3, 64, 64, clear, 256);
+            int[] blank = b.renderHost(lost);
+            event(b, lost, 0, 23, 0, 32, 32, 1); event(b, lost, 2, 23, 0, 32, 32, 1);
+            check(!Arrays.equals(blank, b.renderHost(lost)), "drawFrame/brush after injected loss failed");
+            System.out.println("Injected context loss during stroke: classified, peer survived, fresh source and drawFrame recovered");
+        } finally { if (lost != 0) b.closeHost(lost); b.closeHost(peer); }
     }
 }

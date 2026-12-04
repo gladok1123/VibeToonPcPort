@@ -24,11 +24,14 @@ public:
     int replaceLayerChecked(int id, int width, int height, const unsigned char* rgba, std::string& error);
     bool copyShaderVerified(std::string& error);
     bool onOwnerThread() const;
+    bool injectContextLossForSmoke(std::string& error);
     int width() const { return width_; }
     int height() const { return height_; }
     int maxTextureSize() const { return maxTextureSize_; }
 private:
     bool makeCurrent(std::string& error);
+    bool eglFailure(const char* operation, std::string& error);
+    bool lostFailure(std::string& error);
     bool readPixels(std::vector<unsigned char>& pixels, std::string& error);
     bool initTriangle(std::string& error);
     void cleanup();
@@ -38,6 +41,8 @@ private:
     EGLConfig config_ = nullptr;
     int width_ = 0, height_ = 0, maxTextureSize_ = 0;
     bool rendererInitialized_ = false;
+    bool contextLost_ = false;
+    bool displayRetained_ = false;
     bool strokeActive_ = false;
     int strokePointer_ = -1, strokeType_ = -1, strokeTool_ = -1, previewLayer_ = 0;
     bool hasPreviewLayer_ = false;

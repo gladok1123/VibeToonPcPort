@@ -53,6 +53,10 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
     private var lastPoint = 0f to 0f
     private var queuedPenEvents = 0
     private var workerStrokeFailed = false // worker only
+    @Volatile private var recoveryEpoch = 0
+    @Volatile private var recovering = false
+    @Volatile internal var recoveryCount = 0
+        private set
     private val layerState = DesktopLayerState() // worker only; no native resources
     internal var onLayersChanged: ((LayerPanelState) -> Unit)? = null // EDT only
     @Volatile internal var latestLayerPanel = LayerPanelState()
@@ -86,7 +90,7 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
         canvas.isFocusable = true
         val mouse = object : MouseAdapter() {
             override fun mousePressed(e: MouseEvent) {
-                if (e.button != MouseEvent.BUTTON1 || closed || failed || triangle || psdPath == null ||
+                if (e.button != MouseEvent.BUTTON1 || closed || failed || recovering || triangle || psdPath == null ||
                     mouseDown || finishingStroke || latestLayerPanel.selecting) return
                 val point = pointForMouse(e) ?: return
                 val layer = latestLayerPanel.selectedIndex?.let { latestLayerPanel.layers.getOrNull(it) } ?: return
@@ -151,7 +155,7 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
     }
 
     private fun handleNativePointer(phase: Int, id: Int, kind: Int, eraser: Int, x: Float, y: Float, pressure: Float, tiltX: Float, tiltY: Float) {
-        if (closed || failed || triangle || psdPath == null || !x.isFinite() || !y.isFinite()) return
+        if (closed || failed || recovering || triangle || psdPath == null || !x.isFinite() || !y.isFinite()) return
         val k = when (kind) { 0 -> PointerKind.PEN; 2 -> PointerKind.TOUCH; else -> return }
         if (phase == 0) {
             if (mouseDown || finishingStroke || latestLayerPanel.selecting) return
@@ -203,14 +207,19 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
         val event = PenEvent(phase, activeId, activeKind, strokeTool,
             point.first.coerceIn(-1_000_000f, 1_000_000f), point.second.coerceIn(-1_000_000f, 1_000_000f), lastPressure, lastTiltX, lastTiltY, 5f)
         queuedPenEvents++
+        val epoch = recoveryEpoch
         worker.execute {
             var failure: String? = null
+            var recovered = false
             try {
-                if (phase == PenPhase.DOWN) workerStrokeFailed = false
-                if (!workerStrokeFailed) event.send(host)
+                if (epoch == recoveryEpoch) {
+                    if (phase == PenPhase.DOWN) workerStrokeFailed = false
+                    if (!workerStrokeFailed) event.send(host)
+                }
             } catch (e: Exception) {
-                failure = "Stroke failed: ${e.message}"
-                if (!workerStrokeFailed && phase != PenPhase.DOWN) {
+                recovered = recoverAfterLoss(e)
+                failure = if (recovered) null else "Stroke failed: ${e.message}"
+                if (!recovered && !workerStrokeFailed && phase != PenPhase.DOWN) {
                     try { event.copy(phase = PenPhase.CANCEL).send(host) } catch (_: Exception) { }
                 }
                 workerStrokeFailed = true
@@ -239,7 +248,7 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
     /** Serialize PSD reopen/decode/upload with drawFrame; recoverable errors keep the prior selection. */
     internal fun selectLayer(index: Int) {
         check(SwingUtilities.isEventDispatchThread())
-        if (closed || failed || psdPath == null || mouseDown || finishingStroke || latestLayerPanel.selecting || latestLayerPanel.layers.isEmpty()) return
+        if (closed || failed || recovering || psdPath == null || mouseDown || finishingStroke || latestLayerPanel.selecting || latestLayerPanel.layers.isEmpty()) return
         latestLayerPanel = latestLayerPanel.copy(selecting = true, error = null)
         onLayersChanged?.invoke(latestLayerPanel)
         worker.execute {
@@ -249,8 +258,43 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
                 publishLayers(LayerPanelState.from(layerState))
                 SwingUtilities.invokeLater { if (!closed) invalidateFrame() }
             } catch (e: Exception) {
-                publishLayers(LayerPanelState.from(layerState, "${e.javaClass.simpleName}: ${e.message}"))
+                if (!recoverAfterLoss(e)) publishLayers(LayerPanelState.from(layerState, "${e.javaClass.simpleName}: ${e.message}"))
             }
+        }
+    }
+
+    /** Worker only. Recovery reloads the original selected PSD layer, never pretends edits survived. */
+    private fun recoverAfterLoss(e: Throwable): Boolean {
+        if (e !is IllegalStateException || e.message?.startsWith("EGL_CONTEXT_LOST:") != true) return false
+        recovering = true
+        recoveryEpoch++ // reject input that was queued for the destroyed host
+        workerStrokeFailed = true
+        return try {
+            val old = host; host = 0L
+            if (old != 0L) NativeSmoke.closeHost(old)
+            host = if (triangle) NativeSmoke.createTriangleHost(hostWidth, hostHeight) else NativeSmoke.createHost(hostWidth, hostHeight)
+            val selected = layerState.selectedIndex
+            if (psdPath != null && selected != null) selectPsdLayer(host, psdPath, selected, layerState)
+            recoveryCount++
+            publishLayers(LayerPanelState.from(layerState, "Graphics context reset: unsaved preview edits were lost"))
+            SwingUtilities.invokeLater {
+                if (!closed) { mouseDown = false; finishingStroke = false; recovering = false; invalidateFrame() }
+            }
+            true
+        } catch (failure: Throwable) {
+            SwingUtilities.invokeLater {
+                if (!closed) { recovering = false; mouseDown = false; finishingStroke = false; failed = true
+                    lastError = "Context recovery failed: ${failure.message}"; message = lastError!!; canvas.repaint() }
+            }
+            false
+        }
+    }
+
+    internal fun injectContextLossForSmoke() {
+        check(SwingUtilities.isEventDispatchThread())
+        worker.execute {
+            NativeSmoke.injectContextLossForSmoke(host)
+            SwingUtilities.invokeLater { if (!closed) invalidateFrame() }
         }
     }
 
@@ -314,6 +358,10 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
                     }
                 }
             } catch (e: Throwable) {
+                if (recoverAfterLoss(e)) {
+                    SwingUtilities.invokeLater { if (!closed) { busy = false; invalidateFrame() } }
+                    return@execute
+                }
                 SwingUtilities.invokeLater {
                     if (!closed) {
                         busy = false; failed = true; timer.stop()
