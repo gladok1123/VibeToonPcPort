@@ -2,7 +2,11 @@
 // Указатель на Renderer хранится в Kotlin как Long.
 #include "render/MeshPackPolicy.h"
 #include "render/PackPolicy.h"
+#ifndef _WIN32
 #include <android/bitmap.h>
+#else
+#include <limits>
+#endif
 #include <jni.h>
 #include <cstring>
 #include <new>
@@ -160,6 +164,7 @@ Java_com_vibetoon_nativebridge_RenderNative_setBackground(JNIEnv*, jobject, jlon
 // Передаёт Bitmap (RGBA_8888, premultiplied alpha, как выдаёт BitmapFactory) в очередь загрузки
 // текстур: пиксели копируются построчно с учётом stride, дальше путь тот же, что у слоёв PSD.
 // Возвращает false, если формат не RGBA_8888 или Bitmap нельзя заблокировать.
+#ifndef _WIN32
 static jboolean uploadBitmap(JNIEnv* env, jint layerId, jobject bitmap, bool checked, uint64_t ticket, bool shadow = false) {
     AndroidBitmapInfo info;
     if (!bitmap || AndroidBitmap_getInfo(env, bitmap, &info) != ANDROID_BITMAP_RESULT_SUCCESS) return JNI_FALSE;
@@ -207,10 +212,50 @@ static jboolean uploadBitmap(JNIEnv* env, jint layerId, jobject bitmap, bool che
     return JNI_TRUE;
 }
 
+#else
+// Desktop buffers start at offset zero of the supplied direct ByteBuffer/slice.
+// Rows are top-down premultiplied RGBA8. The caller's position/limit are not used.
+static jboolean uploadDirect(JNIEnv* env, jint layerId, jobject buffer, jint width, jint height, jint stride,
+                             bool checked, uint64_t ticket, bool shadow) {
+    if (!buffer || width <= 0 || height <= 0 || stride <= 0) return JNI_FALSE;
+    const uint64_t row = static_cast<uint64_t>(width) * 4;
+    const uint64_t required = static_cast<uint64_t>(height - 1) * static_cast<uint64_t>(stride) + row;
+    const uint64_t total = row * static_cast<uint64_t>(height);
+    if (row > static_cast<uint64_t>(stride) || required > static_cast<uint64_t>(INT64_MAX) ||
+        total > static_cast<uint64_t>(std::numeric_limits<size_t>::max())) return JNI_FALSE;
+    const jlong capacity = env->GetDirectBufferCapacity(buffer);
+    const auto* pixels = static_cast<const uint8_t*>(env->GetDirectBufferAddress(buffer));
+    if (!pixels || capacity < 0 || static_cast<uint64_t>(capacity) < required) return JNI_FALSE;
+    try {
+        vt::PendingUpload up; up.layerId = layerId; up.width = width; up.height = height;
+        up.rgba = vt::uploadQueue::acquireBuffer(static_cast<size_t>(total));
+        for (int y = 0; y < height; ++y)
+            std::memcpy(up.rgba.data() + static_cast<size_t>(y) * row, pixels + static_cast<size_t>(y) * stride, static_cast<size_t>(row));
+        if (!shadow) {
+            up.alpha.resize(static_cast<size_t>(width) * height);
+            for (size_t i = 0; i < up.alpha.size(); ++i) up.alpha[i] = up.rgba[i * 4 + 3];
+        }
+        if (shadow) { vt::uploadQueue::pushShadow(std::move(up)); return JNI_TRUE; }
+        if (checked && !vt::uploadQueue::pushIfCurrent(std::move(up), ticket)) {
+            vt::uploadQueue::recycleBuffer(std::move(up.rgba)); return JNI_FALSE;
+        }
+        if (!checked) vt::uploadQueue::push(std::move(up));
+        return JNI_TRUE;
+    } catch (const std::exception&) { return JNI_FALSE; }
+}
+#endif
+
+#ifdef _WIN32
+JNIEXPORT jboolean JNICALL
+Java_com_vibetoon_nativebridge_RenderNative_uploadBitmap(JNIEnv* env, jobject, jint id, jobject buffer, jint w, jint h, jint stride) {
+    return uploadDirect(env, id, buffer, w, h, stride, false, 0, false);
+}
+#else
 JNIEXPORT jboolean JNICALL
 Java_com_vibetoon_nativebridge_RenderNative_uploadBitmap(JNIEnv* env, jobject, jint layerId, jobject bitmap) {
     return uploadBitmap(env, layerId, bitmap, false, 0);
 }
+#endif
 // Спринт 65: в очереди ещё есть загрузка для слоя (рисунок кадра не лёг в текстуру) - Kotlin ждёт её перед записью.
 JNIEXPORT jboolean JNICALL
 Java_com_vibetoon_nativebridge_RenderNative_uploadPendingFor(JNIEnv*, jobject, jint layerId) {
@@ -220,17 +265,31 @@ JNIEXPORT jlong JNICALL
 Java_com_vibetoon_nativebridge_RenderNative_textureUploadTicket(JNIEnv*, jobject, jint layerId) {
     return static_cast<jlong>(vt::uploadQueue::ticket(layerId));
 }
+#ifdef _WIN32
+JNIEXPORT jboolean JNICALL
+Java_com_vibetoon_nativebridge_RenderNative_uploadBitmapIfCurrent(JNIEnv* env, jobject, jint id, jobject buffer, jint w, jint h, jint stride, jlong ticket) {
+    return uploadDirect(env, id, buffer, w, h, stride, true, static_cast<uint64_t>(ticket), false);
+}
+#else
 JNIEXPORT jboolean JNICALL
 Java_com_vibetoon_nativebridge_RenderNative_uploadBitmapIfCurrent(JNIEnv* env, jobject, jint layerId, jobject bitmap, jlong ticket) {
     return uploadBitmap(env, layerId, bitmap, true, static_cast<uint64_t>(ticket));
 }
+#endif
 
 // Теневая текстура участника символа: используется только ближайшим снимком символа (kCaptureShadow),
 // текстура слоя в редакторе не меняется.
+#ifdef _WIN32
+JNIEXPORT jboolean JNICALL
+Java_com_vibetoon_nativebridge_RenderNative_uploadShadowBitmap(JNIEnv* env, jobject, jint id, jobject buffer, jint w, jint h, jint stride) {
+    return uploadDirect(env, id, buffer, w, h, stride, false, 0, true);
+}
+#else
 JNIEXPORT jboolean JNICALL
 Java_com_vibetoon_nativebridge_RenderNative_uploadShadowBitmap(JNIEnv* env, jobject, jint layerId, jobject bitmap) {
     return uploadBitmap(env, layerId, bitmap, false, 0, true);
 }
+#endif
 
 // Сколько байт ждёт загрузки в GPU (ограничение памяти при массовом восстановлении текстур).
 JNIEXPORT jlong JNICALL

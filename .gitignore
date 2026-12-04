@@ -5,3 +5,6 @@
 .gradle/
 **/build/
 /out/
+
+# Large PSD fixture downloaded from pinned upstream; not a build artifact
+/fixtures/psd/test.psd

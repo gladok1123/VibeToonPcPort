@@ -20,7 +20,7 @@ if(WIN32)
     find_path(KHRONOS_INCLUDE_DIR NAMES EGL/egl.h
         HINTS "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/include" REQUIRED)
     add_library(vibetoon_native SHARED
-        desktop/DesktopBridge.cpp desktop/DesktopGlHost.cpp
+        desktop/DesktopBridge.cpp desktop/DesktopGlHost.cpp jni/RenderBridge.cpp
         render/GlUtil.cpp render/Renderer.cpp render/Paint.cpp render/UploadQueue.cpp)
     target_include_directories(vibetoon_native PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR} ${JNI_INCLUDE_DIRS} ${KHRONOS_INCLUDE_DIR})
@@ -54,6 +54,9 @@ if(WIN32)
     target_link_libraries(PsdHeaderWin32Test PRIVATE psd_windows)
     target_compile_definitions(PsdHeaderWin32Test PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
     add_test(NAME PsdHeaderWin32 COMMAND PsdHeaderWin32Test)
+    add_executable(PsdFixtureTest ../../test/cpp/PsdFixtureTest.cpp)
+    target_link_libraries(PsdFixtureTest PRIVATE psd_windows)
+    target_compile_definitions(PsdFixtureTest PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
     return()
 endif()
 
