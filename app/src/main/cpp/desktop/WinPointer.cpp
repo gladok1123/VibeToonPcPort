@@ -54,7 +54,11 @@ LRESULT CALLBACK subclass(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id
         RemoveWindowSubclass(hwnd, subclass, id);
         LRESULT result = DefSubclassProc(hwnd, msg, wp, lp); destroy(a); return result;
     }
-    if (msg == controlMessage() && wp == 3 && static_cast<uintptr_t>(lp) == a->cookie) { status(a, true); return 0; }
+    if (msg == controlMessage() && wp == 3 && static_cast<uintptr_t>(lp) == a->cookie) {
+        // Reentrant delivery on owner thread: PostMessage cannot post restricted pointer messages.
+        SendMessageW(hwnd, WM_POINTERDOWN, 0, 0);
+        status(a, true); return 0;
+    }
     if (msg == WM_NCDESTROY) {
         if (a->hasActive) { emit(a, 3); a->hasActive = false; }
         RemoveWindowSubclass(hwnd, subclass, id);
@@ -147,11 +151,12 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_vibetoon_desktop_NativeSmoke_install
     { std::lock_guard<std::mutex> lock(mutex); if (adapters.count(hwnd)) { env->DeleteGlobalRef(a->receiver); delete a; fail(env, "Pointer adapter already installed"); return 0; } adapters[hwnd] = a; }
     const DWORD thread = GetWindowThreadProcessId(hwnd, nullptr);
     a->hook = SetWindowsHookExW(WH_GETMESSAGE, installHook, nullptr, thread);
-    if (!a->hook || !PostMessageW(hwnd, controlMessage(), 1, static_cast<LPARAM>(a->cookie))) {
+    const uintptr_t cookie = a->cookie; // The HWND thread may consume and free a as soon as it is posted.
+    if (!a->hook || !PostMessageW(hwnd, controlMessage(), 1, static_cast<LPARAM>(cookie))) {
         destroy(a); fail(env, "Unable to schedule pointer subclass on HWND thread"); return 0;
     }
     std::fprintf(stderr, "Pointer adapter: scheduled on window thread %lu\n", thread);
-    return static_cast<jlong>(a->cookie);
+    return static_cast<jlong>(cookie);
 }
 extern "C" JNIEXPORT void JNICALL Java_com_vibetoon_desktop_NativeSmoke_removePointerAdapter(JNIEnv*, jobject, jlong cookie) {
     std::lock_guard<std::mutex> lock(mutex);
@@ -160,13 +165,12 @@ extern "C" JNIEXPORT void JNICALL Java_com_vibetoon_desktop_NativeSmoke_removePo
     }
 }
 
-// Test-only probe: a fabricated ID must be rejected by GetPointerInfo; acknowledgement
-// is posted behind it on the same HWND queue. This cannot emulate real pen input.
+// Test-only probe: dispatch a fabricated ID synchronously from the HWND thread.
+// The acknowledgement proves only procedure routing, not real pen input.
 extern "C" JNIEXPORT jboolean JNICALL Java_com_vibetoon_desktop_NativeSmoke_probePointerAdapter(JNIEnv*, jobject, jlong cookie) {
     std::lock_guard<std::mutex> lock(mutex);
     for (const auto& item : adapters) if (item.second->cookie == static_cast<uintptr_t>(cookie)) {
-        return PostMessageW(item.first, WM_POINTERDOWN, 0, 0) &&
-            PostMessageW(item.first, controlMessage(), 3, static_cast<LPARAM>(item.second->cookie)) ? JNI_TRUE : JNI_FALSE;
+        return PostMessageW(item.first, controlMessage(), 3, static_cast<LPARAM>(item.second->cookie)) ? JNI_TRUE : JNI_FALSE;
     }
     return JNI_FALSE;
 }
