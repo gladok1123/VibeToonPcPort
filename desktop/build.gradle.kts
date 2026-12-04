@@ -5,6 +5,7 @@ plugins {
 }
 
 dependencies {
+    implementation(project(":domain"))
     implementation(compose.desktop.currentOs)
     testImplementation(kotlin("test"))
 }
