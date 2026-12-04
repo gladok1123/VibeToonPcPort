@@ -157,6 +157,9 @@ public:
     // Рисует кадр. Возвращает true, если нужен ещё кадр (остались загрузки в очереди).
     bool drawFrame();
 #ifdef _WIN32
+    // Desktop diagnostic: true only when the lazy kCopyFrag program linked and the
+    // first backup comparison selected the shader path (not the blit fallback).
+    bool desktopPaintUsesCopyShader() const { return progCopy_ != 0 && copyMode_ == 1 && copyChecks_ > 0; }
     // Desktop host owns the context and bypasses the process-global upload queues.
     void setHostScopedUploads() { hostScopedUploads_ = true; }
     bool uploadHostLayer(int layerId, int w, int h, const uint8_t* rgba, size_t stride);

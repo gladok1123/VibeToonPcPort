@@ -19,5 +19,7 @@ object NativeSmoke {
     external fun showLayer(host: Long, id: Int, width: Int, height: Int, pixels: java.nio.ByteBuffer, stride: Int)
     external fun resizeHost(host: Long, width: Int, height: Int)
     external fun renderHost(host: Long): IntArray
+    external fun penEvent(host: Long, phase: Int, pointerId: Int, pointerType: Int, tool: Int, x: Float, y: Float, pressure: Float, tiltX: Float, tiltY: Float, radius: Float)
+    external fun copyShaderVerified(host: Long): Boolean
     external fun closeHost(host: Long)
 }

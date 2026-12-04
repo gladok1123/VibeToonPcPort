@@ -73,3 +73,20 @@ extern "C" JNIEXPORT void JNICALL Java_com_vibetoon_desktop_NativeSmoke_closeHos
     if (!host->onOwnerThread()) { fail(env, "GL host must close on its owning thread"); return; }
     delete host;
 }
+
+extern "C" JNIEXPORT void JNICALL Java_com_vibetoon_desktop_NativeSmoke_penEvent(
+    JNIEnv* env, jobject, jlong handle, jint phase, jint pointerId, jint pointerType, jint tool,
+    jfloat x, jfloat y, jfloat pressure, jfloat tiltX, jfloat tiltY, jfloat radius) {
+    auto* host = from(handle); if (!host) { fail(env, "null host"); return; }
+    try {
+        std::string error;
+        if (!host->penEvent(phase, pointerId, pointerType, tool, x, y, pressure, tiltX, tiltY, radius, error)) fail(env, error);
+    } catch (const std::exception& e) { fail(env, e.what()); }
+}
+extern "C" JNIEXPORT jboolean JNICALL Java_com_vibetoon_desktop_NativeSmoke_copyShaderVerified(JNIEnv* env, jobject, jlong handle) {
+    auto* host = from(handle); if (!host) { fail(env, "null host"); return JNI_FALSE; }
+    std::string error;
+    const bool verified = host->copyShaderVerified(error);
+    if (!error.empty()) fail(env, error);
+    return verified ? JNI_TRUE : JNI_FALSE;
+}

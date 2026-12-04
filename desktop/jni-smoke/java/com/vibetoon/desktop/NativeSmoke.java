@@ -12,6 +12,8 @@ public final class NativeSmoke {
     public native void showLayer(long host, int id, int width, int height, java.nio.ByteBuffer pixels, int stride);
     public native void resizeHost(long host, int width, int height);
     public native int[] renderHost(long host);
+    public native void penEvent(long host, int phase, int pointerId, int pointerType, int tool, float x, float y, float pressure, float tiltX, float tiltY, float radius);
+    public native boolean copyShaderVerified(long host);
     public native void closeHost(long host);
 
     private void checkFrame(long host, int width, int height) {

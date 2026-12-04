@@ -1,0 +1,49 @@
+package com.vibetoon.desktop;
+
+import java.io.File;
+import java.nio.ByteBuffer;
+import java.util.Arrays;
+import java.util.concurrent.atomic.AtomicReference;
+
+/** Synthetic layer-space input only. Real drawFrame readback, never captureFrame. */
+public final class PenHostSmoke {
+    static void check(boolean b, String message) { if (!b) throw new AssertionError(message); }
+    static void event(NativeSmoke b, long h, int phase, int id, int type, float x, float y, float pressure) {
+        b.penEvent(h, phase, id, 0, type, x, y, pressure, 10, -10, 9);
+    }
+    static void rejected(Runnable r) {
+        try { r.run(); throw new AssertionError("Expected rejection"); } catch (IllegalStateException expected) { }
+    }
+    public static void main(String[] args) throws Exception {
+        System.load(new File(args[0], "vibetoon_native.dll").getAbsolutePath());
+        NativeSmoke b = new NativeSmoke(); long h = b.createHost(128, 128);
+        try {
+            ByteBuffer clear = ByteBuffer.allocateDirect(64 * 64 * 4);
+            b.showLayer(h, 3, 64, 64, clear, 64 * 4);
+            int[] blank = b.renderHost(h);
+            rejected(() -> event(b, h, 1, 7, 0, 32, 32, 1));
+            rejected(() -> b.penEvent(h, 0, 7, 0, 0, Float.NaN, 32, 1, 0, 0, 9));
+            event(b, h, 0, 7, 0, 32, 32, 1);
+            check(b.copyShaderVerified(h), "kCopyFrag did not compile/link and complete shader backup check");
+            rejected(() -> event(b, h, 1, 8, 0, 32, 32, 1));
+            rejected(() -> b.showLayer(h, 3, 64, 64, clear, 256));
+            AtomicReference<Throwable> wrongThread = new AtomicReference<>();
+            Thread t = new Thread(() -> { try { event(b, h, 1, 7, 0, 32, 32, 1); } catch (Throwable e) { wrongThread.set(e); } });
+            t.start(); t.join(); check(wrongThread.get() instanceof IllegalStateException, "wrong thread accepted");
+            event(b, h, 1, 7, 0, 35, 32, .8f);
+            event(b, h, 2, 7, 0, 35, 32, .8f);
+            int[] painted = b.renderHost(h);
+            check(!Arrays.equals(blank, painted), "brush did not change drawFrame pixels");
+            event(b, h, 0, 8, 1, 32, 32, 1);
+            event(b, h, 2, 8, 1, 32, 32, 1);
+            int[] erased = b.renderHost(h);
+            check(!Arrays.equals(painted, erased), "eraser did not change drawFrame pixels");
+            event(b, h, 0, 9, 0, 15, 15, 1);
+            check(!Arrays.equals(erased, b.renderHost(h)), "cancel test stroke missing");
+            event(b, h, 3, 9, 0, 15, 15, 1);
+            check(Arrays.equals(erased, b.renderHost(h)), "cancel failed to restore frame");
+            rejected(() -> event(b, h, 2, 9, 0, 15, 15, 1));
+            System.out.println("Synthetic pen brush/eraser/cancel, shader backup, drawFrame pixels, GL errors, validation, isolation and owner thread OK");
+        } finally { b.closeHost(h); }
+    }
+}

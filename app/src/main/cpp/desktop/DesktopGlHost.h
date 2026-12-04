@@ -17,6 +17,10 @@ public:
     bool render(std::vector<unsigned char>& pixels, bool& needsMore, std::string& error);
     bool renderTriangle(std::vector<unsigned char>& pixels, float angle, std::string& error);
     bool showLayer(int layerId, int width, int height, const unsigned char* rgba, size_t stride, std::string& error);
+    // Coordinates are already layer pixels; events are synthetic until a WM_POINTER adapter exists.
+    bool penEvent(int phase, int pointerId, int pointerType, int tool, float x, float y, float pressure,
+                  float tiltX, float tiltY, float radius, std::string& error);
+    bool copyShaderVerified(std::string& error);
     bool onOwnerThread() const;
     int width() const { return width_; }
     int height() const { return height_; }
@@ -32,6 +36,9 @@ private:
     EGLConfig config_ = nullptr;
     int width_ = 0, height_ = 0, maxTextureSize_ = 0;
     bool rendererInitialized_ = false;
+    bool strokeActive_ = false;
+    int strokePointer_ = -1, strokeType_ = -1, strokeTool_ = -1, previewLayer_ = 0;
+    bool hasPreviewLayer_ = false;
     unsigned int triangleProgram_ = 0, triangleVao_ = 0;
     std::unique_ptr<vt::Renderer> renderer_;
     std::thread::id owner_;

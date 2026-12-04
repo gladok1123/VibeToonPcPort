@@ -1,0 +1,23 @@
+package com.vibetoon.desktop
+
+/** Synthetic contract only: the OS adapter and screen-to-layer transform are not implemented. */
+internal enum class PenPhase(val wire: Int) { DOWN(0), MOVE(1), UP(2), CANCEL(3) }
+internal enum class PointerKind(val wire: Int) { PEN(0), MOUSE(1), TOUCH(2) }
+
+internal enum class StrokeTool(val wire: Int) { BRUSH(0), ERASER(1) }
+
+/** Coordinates are layer pixels (not screen/DIP); tilt is signed degrees, pressure is normalized. */
+internal data class PenEvent(
+    val phase: PenPhase, val pointerId: Int, val kind: PointerKind, val tool: StrokeTool,
+    val x: Float, val y: Float, val pressure: Float, val tiltX: Float, val tiltY: Float, val radius: Float,
+) {
+    init {
+        require(pointerId >= 0)
+        require(x.isFinite() && y.isFinite() && x in -1_000_000f..1_000_000f && y in -1_000_000f..1_000_000f)
+        require(pressure.isFinite() && pressure in 0f..1f)
+        require(tiltX.isFinite() && tiltY.isFinite() && tiltX in -90f..90f && tiltY in -90f..90f)
+        require(radius.isFinite() && radius > 0f && radius <= 2048f)
+    }
+    /** Must be dispatched serially on the owning GL thread; native validates again. */
+    fun send(host: Long) = NativeSmoke.penEvent(host, phase.wire, pointerId, kind.wire, tool.wire, x, y, pressure, tiltX, tiltY, radius)
+}

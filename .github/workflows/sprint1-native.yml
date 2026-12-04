@@ -84,6 +84,8 @@ jobs:
             Run 'PSD JNI stress smoke' { java -cp out/jni-test com.vibetoon.desktop.PsdJniSmoke "$env:GITHUB_WORKSPACE/out/native/Release" fixtures/psd/test.psd fixtures/psd/stress-60.psd $stressHash fixtures/psd/stress-60.hashes.txt }
             Run 'compile PSD host smoke' { javac -encoding UTF-8 -cp out/jni-test -d out/jni-test desktop/jni-smoke/java/com/vibetoon/desktop/PsdHostSmoke.java }
             Run 'PSD host drawFrame smoke' { java -cp out/jni-test com.vibetoon.desktop.PsdHostSmoke "$env:GITHUB_WORKSPACE/out/native/Release" fixtures/psd/stress-60.psd }
+            Run 'compile synthetic pen host smoke' { javac -cp out/jni-test -d out/jni-test desktop/jni-smoke/java/com/vibetoon/desktop/PenHostSmoke.java }
+            Run 'synthetic pen host stroke smoke' { java -cp out/jni-test com.vibetoon.desktop.PenHostSmoke "$env:GITHUB_WORKSPACE/out/native/Release" }
             Run 'JNI ping' { java -cp out/jni-test com.vibetoon.desktop.NativeSmoke "$env:GITHUB_WORKSPACE/out/native/Release" }
             Run 'Renderer pbuffer smoke' { java -cp out/jni-test com.vibetoon.desktop.NativeSmoke "$env:GITHUB_WORKSPACE/out/native/Release" --renderer }
             Run 'Gradle desktop assemble' { .\gradlew.bat :desktop:assemble --no-daemon }

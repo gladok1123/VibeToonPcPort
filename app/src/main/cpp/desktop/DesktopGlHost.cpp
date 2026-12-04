@@ -3,6 +3,8 @@
 #include <EGL/eglext_angle.h>
 #include <GLES3/gl3.h>
 #include <cstdio>
+#include <cmath>
+#include "render/GlUtil.h"
 #include <sstream>
 
 namespace {
@@ -71,11 +73,59 @@ bool DesktopGlHost::resize(int width, int height, std::string& error) {
 bool DesktopGlHost::showLayer(int layerId, int width, int height, const unsigned char* rgba, size_t stride, std::string& error) {
     if (!rendererInitialized_) { error = "Renderer is not initialized"; return false; }
     if (!makeCurrent(error)) return false;
+    if (strokeActive_) { error = "Cannot replace layer during stroke"; return false; }
     if (!renderer_->uploadHostLayer(layerId, width, height, rgba, stride)) { error = "Host layer upload failed (size, budget or GL error)"; return false; }
     const int ops[] = {0, layerId, 0, 0};
     const float params[] = {float(width), 0.f, 0.f, float(height), 0.f, 0.f, 1.f, 0.f};
     renderer_->setCanvas(width, height);
     renderer_->setScene(ops, params, 1);
+    previewLayer_ = layerId; hasPreviewLayer_ = true;
+    return true;
+}
+
+bool DesktopGlHost::copyShaderVerified(std::string& error) {
+    if (!rendererInitialized_ || !makeCurrent(error)) return false;
+    return renderer_->desktopPaintUsesCopyShader();
+}
+
+bool DesktopGlHost::penEvent(int phase, int pointerId, int pointerType, int tool, float x, float y, float pressure,
+                             float tiltX, float tiltY, float radius, std::string& error) {
+    if (!rendererInitialized_ || !makeCurrent(error)) return false;
+    if (phase < 0 || phase > 3 || pointerId < 0 || pointerType < 0 || pointerType > 2 || tool < 0 || tool > 1 ||
+        !std::isfinite(x) || !std::isfinite(y) || std::abs(x) > 1000000.f || std::abs(y) > 1000000.f ||
+        !std::isfinite(pressure) || pressure < 0.f || pressure > 1.f ||
+        !std::isfinite(tiltX) || !std::isfinite(tiltY) || std::abs(tiltX) > 90.f || std::abs(tiltY) > 90.f ||
+        !std::isfinite(radius) || radius <= 0.f || radius > 2048.f) { error = "Invalid pen event"; return false; }
+    if (!hasPreviewLayer_) { error = "No preview layer"; return false; }
+    if (phase == 0 ? strokeActive_ : (!strokeActive_ || pointerId != strokePointer_ || pointerType != strokeType_ || tool != strokeTool_)) {
+        error = "Invalid pointer sequence"; return false;
+    }
+    // Detect both directly visible errors and errors consumed by Renderer::checkGl.
+    if (!vt::checkGl("desktop before pen event")) { error = "Pre-existing GL error"; return false; }
+    const auto before = vt::observedGlErrors();
+    if (phase == 0) {
+        vt::Renderer::BrushPreset preset;
+        if (!renderer_->paintBegin(previewLayer_, tool == 1 ? 2 : 0, 1.f, false, 0.9f, 0.2f, 0.2f, preset, nullptr)) {
+            error = "paintBegin failed"; return false;
+        }
+        strokeActive_ = true; strokePointer_ = pointerId; strokeType_ = pointerType; strokeTool_ = tool;
+    }
+    if (phase == 0 || phase == 1) {
+        const float dabs[] = {x, y, radius, pressure, 0.f, 0.f, 0.f, 0.f, 0.f};
+        renderer_->paintDabs(dabs, 1);
+    } else {
+        std::vector<uint8_t> undo;
+        const bool changed = renderer_->paintEnd(phase == 2, undo);
+        strokeActive_ = false; strokePointer_ = strokeType_ = strokeTool_ = -1;
+        // Empty strokes may legitimately produce no changes (e.g. pressure zero/outside).
+        if (phase == 2 && changed && undo.size() < 16) { error = "Invalid undo result"; return false; }
+    }
+    const bool clean = vt::checkGl("desktop pen event") && vt::observedGlErrors() == before;
+    if (!clean) {
+        if (strokeActive_) { std::vector<uint8_t> unused; renderer_->paintEnd(false, unused); }
+        strokeActive_ = false; strokePointer_ = strokeType_ = strokeTool_ = -1;
+        error = "GL error during pen event"; return false;
+    }
     return true;
 }
 

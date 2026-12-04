@@ -5,6 +5,10 @@
 #include "common/Log.h"
 
 namespace vt {
+#ifdef _WIN32
+static thread_local uint64_t errorCount = 0;
+uint64_t observedGlErrors() { return errorCount; }
+#endif
 namespace {
 
 GLuint compile(GLenum type, const char* src) {
@@ -61,6 +65,9 @@ bool checkGl(const char* where) {
     for (GLenum e = glGetError(); e != GL_NO_ERROR; e = glGetError()) {
         LOGE("GL error 0x%x at %s", e, where);
         clean = false;
+#ifdef _WIN32
+        ++errorCount;
+#endif
     }
     return clean;
 }
