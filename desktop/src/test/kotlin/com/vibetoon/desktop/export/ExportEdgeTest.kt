@@ -46,6 +46,7 @@ class ExportEdgeTest {
         val dir = Files.createTempDirectory("gif-edge")
         try {
             val frame = frame(0xffff0000.toInt()); frame.setRGB(0, 0, 0x00000000)
+            frame.setRGB(0, 1, 0x7fff0000); frame.setRGB(1, 0, 0x80ff0000.toInt())
             val out = dir.resolve("alpha.gif")
             assertIs<ExportResult.Success>(FrameExporter.export(listOf(frame, frame), 20, ExportFormat.GIF, out))
             ImageIO.createImageInputStream(out.toFile()).use { input ->
@@ -54,6 +55,8 @@ class ExportEdgeTest {
                     reader.input = input
                     assertEquals(0, reader.read(0).getRGB(0, 0) ushr 24)
                     assertEquals(255, reader.read(0).getRGB(1, 1) ushr 24)
+                    assertEquals(0, reader.read(0).getRGB(0, 1) ushr 24)
+                    assertEquals(0xffff0000.toInt(), reader.read(0).getRGB(1, 0))
                     for (i in 0..1) {
                         val tree = reader.getImageMetadata(i).getAsTree("javax_imageio_gif_image_1.0")
                         val node = (0 until tree.childNodes.length).map { tree.childNodes.item(it) }.first { it.nodeName == "GraphicControlExtension" }

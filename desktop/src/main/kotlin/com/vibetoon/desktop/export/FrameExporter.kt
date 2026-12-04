@@ -2,6 +2,7 @@ package com.vibetoon.desktop.export
 
 import java.awt.Color
 import java.awt.image.BufferedImage
+import java.awt.image.IndexColorModel
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.file.Files
@@ -73,18 +74,42 @@ internal object FrameExporter {
             ImageIO.createImageOutputStream(path.toFile()).use { output ->
                 checkNotNull(output); writer.output = output; writer.prepareWriteSequence(null)
                 for (frame in frames) {
-                    val meta = writer.getDefaultImageMetadata(javax.imageio.ImageTypeSpecifier.createFromRenderedImage(frame), writer.defaultWriteParam)
+                    val indexed = gifIndexed(frame)
+                    val meta = writer.getDefaultImageMetadata(javax.imageio.ImageTypeSpecifier.createFromRenderedImage(indexed), writer.defaultWriteParam)
                     val name = meta.nativeMetadataFormatName
                     val root = meta.getAsTree(name) as IIOMetadataNode
                     val gce = (0 until root.length).map { root.item(it) }.filterIsInstance<IIOMetadataNode>().first { it.nodeName == "GraphicControlExtension" }
                     gce.setAttribute("delayTime", (100 / fps).toString())
                     gce.setAttribute("disposalMethod", "restoreToBackgroundColor")
+                    gce.setAttribute("transparentColorFlag", "TRUE")
+                    gce.setAttribute("transparentColorIndex", "0")
                     meta.setFromTree(name, root)
-                    writer.writeToSequence(IIOImage(frame, null, meta), writer.defaultWriteParam)
+                    writer.writeToSequence(IIOImage(indexed, null, meta), writer.defaultWriteParam)
                 }
                 writer.endWriteSequence()
             }
         } finally { writer.dispose() }
+    }
+
+    // Fixed 6x6x6 RGB palette, reserving index zero for transparency. GIF has
+    // binary alpha: values below 128 become transparent, the rest opaque.
+    private fun gifIndexed(frame: BufferedImage): BufferedImage {
+        val red = ByteArray(256); val green = ByteArray(256); val blue = ByteArray(256)
+        for (r in 0..5) for (g in 0..5) for (b in 0..5) {
+            val index = 1 + r * 36 + g * 6 + b
+            red[index] = (r * 51).toByte(); green[index] = (g * 51).toByte(); blue[index] = (b * 51).toByte()
+        }
+        val model = IndexColorModel(8, 256, red, green, blue, 0)
+        val indexed = BufferedImage(frame.width, frame.height, BufferedImage.TYPE_BYTE_INDEXED, model)
+        for (y in 0 until frame.height) for (x in 0 until frame.width) {
+            val pixel = frame.getRGB(x, y)
+            val index = if (pixel ushr 24 < 128) 0 else {
+                fun quantize(shift: Int): Int = (((pixel ushr shift) and 255) * 5 + 127) / 255
+                1 + quantize(16) * 36 + quantize(8) * 6 + quantize(0)
+            }
+            indexed.raster.setSample(x, y, 0, index)
+        }
+        return indexed
     }
 
     private fun writeMov(path: Path, frames: List<BufferedImage>, fps: Int) {

@@ -18,6 +18,10 @@ $inputs = [ordered]@{
     'licenses/JCodec.txt' = (Join-Path $root 'desktop/src/main/resources/licenses/jcodec/LICENSE')
     'licenses/JSR305.txt' = (Join-Path $root 'desktop/src/main/resources/licenses/jsr305/LICENSE')
     'licenses/Apache-2.0.txt' = (Join-Path $root 'desktop/src/main/resources/licenses/apache-2.0/LICENSE')
+    'licenses/Commons-Compress-NOTICE.txt' = (Join-Path $root 'desktop/src/main/resources/licenses/commons-compress/NOTICE.txt')
+    'licenses/Commons-IO-NOTICE.txt' = (Join-Path $root 'desktop/src/main/resources/licenses/commons-io/NOTICE.txt')
+    'licenses/Commons-Lang-NOTICE.txt' = (Join-Path $root 'desktop/src/main/resources/licenses/commons-lang/NOTICE.txt')
+    'licenses/Commons-Codec-NOTICE.txt' = (Join-Path $root 'desktop/src/main/resources/licenses/commons-codec/NOTICE.txt')
     'licenses/Catppuccin.txt' = (Join-Path $root 'desktop/src/main/resources/assets/catppuccin/LICENSE')
     'licenses/Tabler.txt' = (Join-Path $root 'desktop/src/main/resources/assets/tabler/LICENSE')
 }
@@ -38,11 +42,13 @@ if ($LASTEXITCODE -ne 0) { throw "createDistributable failed: $LASTEXITCODE" }
 $exe = (Join-Path $app 'VibeToonPreview.exe')
 if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Missing $exe" }
 if (!(Test-Path -LiteralPath (Join-Path $app 'runtime/bin/java.dll') -PathType Leaf)) { throw 'Bundled JVM missing' }
-if (!(Get-ChildItem -LiteralPath $app -Recurse -Filter 'vibetoon_native.dll' -File)) { throw 'Bundled JNI DLL missing' }
+$packagedNative = @(Get-ChildItem -LiteralPath $app -Recurse -Filter 'vibetoon_native.dll' -File)
+if ($packagedNative.Count -ne 1) { throw "Expected exactly one bundled JNI DLL, found $($packagedNative.Count)" }
+if ((Get-FileHash -LiteralPath $packagedNative[0].FullName -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $inputs['vibetoon_native.dll'] -Algorithm SHA256).Hash) { throw 'Bundled JNI DLL differs from input' }
 foreach ($name in @('libEGL.dll', 'libGLESv2.dll', 'LICENSE', 'THIRD_PARTY_NOTICES.txt')) { Copy-Item -LiteralPath $inputs[$name] -Destination (Join-Path $app $name) -Force }
 $licenses = Join-Path $app 'licenses'
 New-Item -ItemType Directory -Force $licenses | Out-Null
-foreach ($name in @('licenses/ANGLE.txt', 'licenses/PSD-SDK.txt', 'licenses/JCodec.txt', 'licenses/JSR305.txt', 'licenses/Apache-2.0.txt', 'licenses/Catppuccin.txt', 'licenses/Tabler.txt')) {
+foreach ($name in @('licenses/ANGLE.txt', 'licenses/PSD-SDK.txt', 'licenses/JCodec.txt', 'licenses/JSR305.txt', 'licenses/Apache-2.0.txt', 'licenses/Commons-Compress-NOTICE.txt', 'licenses/Commons-IO-NOTICE.txt', 'licenses/Commons-Lang-NOTICE.txt', 'licenses/Commons-Codec-NOTICE.txt', 'licenses/Catppuccin.txt', 'licenses/Tabler.txt')) {
     Copy-Item -LiteralPath $inputs[$name] -Destination (Join-Path $app $name) -Force
 }
 # Sorted relative inventory verifies contents; it does not claim byte-for-byte reproducible JVM builds.

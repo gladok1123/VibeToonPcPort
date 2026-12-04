@@ -35,8 +35,15 @@ This inventory is incomplete and is not a release-ready licensing audit.
 
 6. Apache Commons Compress 1.26.2 - ZIP staging prototype (JVM dependency).
    Copyright The Apache Software Foundation. Apache License 2.0.
-   Include the dependency's LICENSE and NOTICE in any distribution, and
-   review its transitive dependencies and notices before release.
+   License text: desktop/src/main/resources/licenses/apache-2.0/LICENSE
+   Upstream 1.26.2 NOTICE: desktop/src/main/resources/licenses/commons-compress/NOTICE.txt
+   Source: https://github.com/apache/commons-compress/tree/rel/commons-compress-1.26.2
+   Windows runtimeClasspath report in CI 47413093118 resolves Commons IO
+   2.16.1, Commons Lang 3.14.0 and Commons Codec 1.17.0, Apache License 2.0;
+   their version-tagged upstream NOTICE files are included in the respective
+   desktop/src/main/resources/licenses/commons-{io,lang,codec}/ directories.
+   Verify packaged artifacts and any additional LICENSE/NOTICE before release;
+   a dependency report is not a complete license audit.
 
 7. Catppuccin KDE color scheme - MIT License, Copyright (c) 2021 Catppuccin.
    Source: https://github.com/catppuccin/kde/tree/6606b5179cfc1e9ba5c3b6b70e15c468e2dddca2
@@ -58,5 +65,13 @@ This inventory is incomplete and is not a release-ready licensing audit.
    Its source POM identifies BSD 3-Clause; Copyright 2007-2009 JSR305 expert
    group. License: desktop/src/main/resources/licenses/jsr305/LICENSE.
    Source: https://github.com/amaembo/jsr-305/tree/d7734b13c61492982784560ed5b4f4bd6cf9bb2c/ri
-   Verify the resolved runtime artifact and any additional notices before
-   distribution. This is not a complete JCodec or transitive dependency audit.
+   CI 47413093118 runtimeClasspath resolves jsr305 3.0.2. Verify the packaged
+   artifact and any additional notices before distribution. This is not a complete JCodec or transitive dependency audit.
+
+10. Windows runtimeClasspath CI 47413093118 also includes Kotlin stdlib 2.0.21,
+    Compose Desktop 1.7.3, Skiko Windows 0.8.18, AndroidX lifecycle/annotation,
+    kotlinx coroutines and other transitive modules. Their individual licenses,
+    bundled Skia/native dependencies, third-party notices, exact distributed
+    contents, JDK and packaging/build-tool licenses remain to be audited.
+    WiX is downloaded by Compose packaging as a build tool; an installer has
+    not been built or audited.

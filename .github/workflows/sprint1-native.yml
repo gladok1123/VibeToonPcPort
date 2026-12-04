@@ -101,20 +101,38 @@ jobs:
             Run 'Compose triangle and renderer smoke' { .\gradlew.bat :desktop:triangleComposeSmoke :desktop:rendererComposeSmoke :desktop:psdComposeSmoke --no-daemon }
             Run 'Create experimental portable' { pwsh -NoProfile -File tools/windows/package-portable.ps1 }
             $portable = Join-Path $env:GITHUB_WORKSPACE 'desktop/build/compose/binaries/main/app/VibeToonPreview'
-            foreach ($file in @('VibeToonPreview.exe', 'LICENSE', 'THIRD_PARTY_NOTICES.txt', 'libEGL.dll', 'libGLESv2.dll', 'licenses/ANGLE.txt', 'licenses/PSD-SDK.txt', 'licenses/JCodec.txt', 'licenses/JSR305.txt', 'licenses/Apache-2.0.txt', 'SHA256SUMS.txt')) {
+            foreach ($file in @('VibeToonPreview.exe', 'LICENSE', 'THIRD_PARTY_NOTICES.txt', 'libEGL.dll', 'libGLESv2.dll', 'licenses/ANGLE.txt', 'licenses/PSD-SDK.txt', 'licenses/JCodec.txt', 'licenses/JSR305.txt', 'licenses/Apache-2.0.txt', 'licenses/Commons-Compress-NOTICE.txt', 'SHA256SUMS.txt')) {
               if (!(Test-Path (Join-Path $portable $file))) { throw "Portable missing $file" }
             }
             if (!(Get-ChildItem $portable -Recurse -Filter vibetoon_native.dll)) { throw 'Portable native DLL missing' }
-            # Do not inherit the developer native DLL path; test the packaged application image.
+            $python = (Get-Command python).Source
+            # Exercise quoting using both input and output paths with spaces, outside the app directory.
+            $smoke = Join-Path $env:RUNNER_TEMP 'portable export smoke'
+            New-Item -ItemType Directory -Force $smoke | Out-Null
+            $source = Join-Path $smoke 'source layer.psd'
+            Copy-Item 'fixtures/psd/stress-60.psd' $source -Force
+            # Do not inherit the developer native DLL path or external JDK.
             $env:PATH = "$env:SystemRoot/system32;$env:SystemRoot"
-            $png = Join-Path $env:RUNNER_TEMP 'portable-layer.png'
-            $stdout = Join-Path $env:RUNNER_TEMP 'portable-stdout.txt'
-            $stderr = Join-Path $env:RUNNER_TEMP 'portable-stderr.txt'
-            $process = Start-Process -FilePath (Join-Path $portable 'VibeToonPreview.exe') -WorkingDirectory $portable -ArgumentList @('--export-isolated=png', "`"--psd=$env:GITHUB_WORKSPACE/fixtures/psd/stress-60.psd`"", '--layer=first', "`"--out=$png`"") -RedirectStandardOutput $stdout -RedirectStandardError $stderr -Wait -PassThru
-            if (Test-Path $stdout) { Get-Content $stdout | ForEach-Object { Note "PORTABLE STDOUT: $_" } }
-            if (Test-Path $stderr) { Get-Content $stderr | ForEach-Object { Note "PORTABLE STDERR: $_" } }
-            if ($process.ExitCode -ne 0 -or !(Test-Path $png)) { throw "Portable isolated export failed: $($process.ExitCode)" }
-            Note 'Portable packaged PNG export smoke passed'
+            $exe = Join-Path $portable 'VibeToonPreview.exe'
+            function PortableExport([string] $format, [string] $out, [int] $expected) {
+              $stdout = Join-Path $smoke "$format-stdout.txt"
+              $stderr = Join-Path $smoke "$format-stderr.txt"
+              $p = Start-Process -FilePath $exe -WorkingDirectory $portable -ArgumentList @("--export-isolated=$format", "`"--psd=$source`"", '--layer=first', "`"--out=$out`"") -RedirectStandardOutput $stdout -RedirectStandardError $stderr -Wait -PassThru
+              if (Test-Path $stdout) { Get-Content $stdout | ForEach-Object { Note "PORTABLE $format STDOUT: $_" } }
+              if (Test-Path $stderr) { Get-Content $stderr | ForEach-Object { Note "PORTABLE $format STDERR: $_" } }
+              if ($p.ExitCode -ne $expected) { throw "Portable $format exit $($p.ExitCode), expected $expected" }
+            }
+            foreach ($format in @('png', 'zip', 'gif', 'mov')) {
+              $output = Join-Path $smoke "layer.$format"
+              PortableExport $format $output 0
+              if (!(Test-Path -LiteralPath $output -PathType Leaf)) { throw "Portable $format output missing" }
+            }
+            $png = Join-Path $smoke 'layer.png'
+            $before = (Get-FileHash -LiteralPath $png -Algorithm SHA256).Hash
+            PortableExport 'png' $png 2
+            if ((Get-FileHash -LiteralPath $png -Algorithm SHA256).Hash -ne $before) { throw 'Portable overwrite failure modified the file' }
+            Run 'Independent portable export structure smoke' { & $python tools/windows/check_portable_exports.py $smoke }
+            Note 'Portable four-format and overwrite process smokes passed'
             Note 'RESULT: build, policy, JNI, pbuffer and Compose process smokes passed; visual, actual DPI and physical GPU tests NOT performed.'
           } catch { Note "RESULT: NOT PASSED: $($_.Exception.Message)"; throw }
       - name: Publish detailed result
