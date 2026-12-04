@@ -1,0 +1,35 @@
+package com.vibetoon.desktop.export
+
+import com.vibetoon.nativebridge.PsdNative
+import java.awt.image.BufferedImage
+import java.nio.ByteBuffer
+import java.nio.file.Path
+
+/** Decodes the original physical pixel layer, not preview strokes or PSD compositing. */
+internal fun isolatedPsdFrame(path: Path, index: Int): BufferedImage {
+    require(index >= -1) { "Invalid layer index" }
+    val doc = PsdNative.nativeOpen(path.toAbsolutePath().toString())
+    try {
+        val count = PsdNative.nativeGetLayerCount(doc)
+        val selected = if (index == -1) (0 until count).firstOrNull {
+            val info = PsdNative.nativeGetLayerInfo(doc, it)
+            info.kindCode == 0 && info.width > 0 && info.height > 0
+        } ?: error("No pixel layer") else index
+        require(selected < count) { "Layer index out of range" }
+        val info = PsdNative.nativeGetLayerInfo(doc, selected)
+        require(info.kindCode == 0 && info.width in 1..4096 && info.height in 1..4096 && info.width.toLong() * info.height <= 16_000_000L) { "Layer is not a supported non-empty pixel layer" }
+        val stride = Math.multiplyExact(info.width, 4)
+        val pixels = ByteBuffer.allocateDirect(Math.multiplyExact(stride, info.height))
+        check(PsdNative.nativeDecodeLayer(doc, selected, pixels, stride) == stride) { "PSD decode failed" }
+        val image = BufferedImage(info.width, info.height, BufferedImage.TYPE_INT_ARGB_PRE)
+        for (y in 0 until info.height) for (x in 0 until info.width) {
+            val at = y * stride + x * 4
+            val r = pixels.get(at).toInt() and 255; val g = pixels.get(at + 1).toInt() and 255
+            val b = pixels.get(at + 2).toInt() and 255; val a = pixels.get(at + 3).toInt() and 255
+            // setRGB takes straight alpha, regardless of BufferedImage storage.
+            fun unpremultiply(c: Int): Int = if (a == 0) 0 else ((c * 255 + a / 2) / a).coerceAtMost(255)
+            image.setRGB(x, y, (a shl 24) or (unpremultiply(r) shl 16) or (unpremultiply(g) shl 8) or unpremultiply(b))
+        }
+        return image
+    } finally { PsdNative.nativeClose(doc) }
+}

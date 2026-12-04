@@ -47,3 +47,7 @@ This inventory is incomplete and is not a release-ready licensing audit.
    Source: https://github.com/tabler/tabler-icons/tree/61253b1946364dd4bb187b423eb43ff5b52ed8fd
    Vendored original SVGs and complete license:
    desktop/src/main/resources/assets/tabler/
+
+9. JCodec 0.2.3 - pure Java QuickTime container muxing.
+   Copyright 2008-2019 JCodecProject. BSD 2-Clause; full text:
+   desktop/src/main/resources/licenses/jcodec/LICENSE

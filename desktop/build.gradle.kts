@@ -7,10 +7,19 @@ plugins {
 dependencies {
     implementation(project(":domain"))
     implementation(compose.desktop.currentOs)
+    implementation("org.jcodec:jcodec:0.2.3")
     testImplementation(kotlin("test"))
 }
 kotlin { jvmToolchain(17) }
-compose.desktop { application { mainClass = "com.vibetoon.desktop.MainKt" } }
+compose.desktop { application {
+    mainClass = "com.vibetoon.desktop.MainKt"
+    nativeDistributions {
+        packageName = "VibeToonPreview"
+        packageVersion = "0.1.0"
+        includeAllModules = true
+        appResourcesRootDir.set(project.layout.buildDirectory.dir("package-resources"))
+    }
+} }
 
 tasks.withType<JavaExec>().configureEach {
     val nativeDir = rootProject.layout.projectDirectory.dir("out/native/Release").asFile

@@ -10,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.SwingPanel
 import com.vibetoon.desktop.theme.CatppuccinTheme
+import com.vibetoon.desktop.export.exportCli
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
@@ -20,7 +21,9 @@ import kotlinx.coroutines.withContext
 import javax.swing.SwingUtilities
 import kotlin.system.exitProcess
 
-fun main(args: Array<String>) = application {
+fun main(args: Array<String>) {
+    if (args.any { it.startsWith("--export-isolated=") }) exitProcess(exportCli(args))
+    application {
     val triangleSmoke = args.contains("--triangle-smoke")
     val psdSmoke = args.contains("--psd-smoke")
     val smoke = triangleSmoke || psdSmoke || args.contains("--renderer-smoke")
@@ -156,4 +159,6 @@ fun main(args: Array<String>) = application {
             }
         }
     }
+}
+
 }

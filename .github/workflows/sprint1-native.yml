@@ -9,6 +9,8 @@ on:
       - 'domain/**'
       - 'tools/psd/**'
       - 'tools/fixtures/**'
+      - 'tools/windows/**'
+      - 'THIRD_PARTY_NOTICES.txt'
       - 'docs/windows/fixtures/**'
       - 'gradle/**'
       - 'gradlew*'
@@ -96,6 +98,18 @@ jobs:
             $descriptors = & javap -s -classpath desktop/build/classes/kotlin/main com.vibetoon.nativebridge.LayerInfo
             if (!($descriptors -match '\(ILjava/lang/String;IIIIFZIILjava/lang/String;Z\)V')) { throw 'LayerInfo JNI constructor descriptor mismatch' }
             Run 'Compose triangle and renderer smoke' { .\gradlew.bat :desktop:triangleComposeSmoke :desktop:rendererComposeSmoke :desktop:psdComposeSmoke --no-daemon }
+            Run 'Create experimental portable' { pwsh -NoProfile -File tools/windows/package-portable.ps1 }
+            $portable = Join-Path $env:GITHUB_WORKSPACE 'desktop/build/compose/binaries/main/app/VibeToonPreview'
+            foreach ($file in @('VibeToonPreview.exe', 'LICENSE', 'THIRD_PARTY_NOTICES.txt', 'libEGL.dll', 'libGLESv2.dll', 'licenses/ANGLE.txt', 'licenses/PSD-SDK.txt', 'licenses/JCodec.txt')) {
+              if (!(Test-Path (Join-Path $portable $file))) { throw "Portable missing $file" }
+            }
+            if (!(Get-ChildItem $portable -Recurse -Filter vibetoon_native.dll)) { throw 'Portable native DLL missing' }
+            # Do not inherit the developer native DLL path; test the packaged application image.
+            $env:PATH = "$env:JAVA_HOME/bin;$env:SystemRoot/system32;$env:SystemRoot"
+            $png = Join-Path $env:RUNNER_TEMP 'portable-layer.png'
+            $process = Start-Process -FilePath (Join-Path $portable 'VibeToonPreview.exe') -ArgumentList @('--export-isolated=png', "--psd=$env:GITHUB_WORKSPACE/fixtures/psd/stress-60.psd", '--layer=first', "--out=$png") -Wait -PassThru
+            if ($process.ExitCode -ne 0 -or !(Test-Path $png)) { throw "Portable isolated export failed: $($process.ExitCode)" }
+            Note 'Portable packaged PNG export smoke passed'
             Note 'RESULT: build, policy, JNI, pbuffer and Compose process smokes passed; visual, actual DPI and physical GPU tests NOT performed.'
           } catch { Note "RESULT: NOT PASSED: $($_.Exception.Message)"; throw }
       - name: Publish detailed result

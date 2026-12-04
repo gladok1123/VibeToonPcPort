@@ -1,0 +1,106 @@
+package com.vibetoon.desktop.export
+
+import java.awt.Color
+import java.awt.image.BufferedImage
+import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import javax.imageio.IIOImage
+import javax.imageio.ImageIO
+import javax.imageio.metadata.IIOMetadataNode
+import org.jcodec.common.Codec
+import org.jcodec.common.VideoCodecMeta
+import org.jcodec.common.io.NIOUtils
+import org.jcodec.common.model.ColorSpace
+import org.jcodec.common.model.Packet
+import org.jcodec.common.model.Size
+import org.jcodec.containers.mp4.Brand
+import org.jcodec.containers.mp4.muxer.MP4Muxer
+
+internal enum class ExportFormat { PNG, ZIP, GIF, MOV }
+internal sealed interface ExportResult {
+    data class Success(val path: Path, val frameCount: Int) : ExportResult
+    data class Failure(val message: String) : ExportResult
+}
+
+/** Frames are explicit images, not implicitly a project, a timeline or a renderer capture. */
+internal object FrameExporter {
+    fun export(frames: List<BufferedImage>, fps: Int, format: ExportFormat, destination: Path): ExportResult {
+        var temp: Path? = null
+        return try {
+            require(frames.isNotEmpty() && frames.size <= 300) { "Expected 1..300 frames" }
+            require(fps in 1..60) { "FPS must be 1..60" }
+            val w = frames.first().width; val h = frames.first().height
+            require(w in 1..4096 && h in 1..4096 && w.toLong() * h * frames.size <= 32_000_000L) { "Frame budget exceeded" }
+            require(frames.all { it.width == w && it.height == h }) { "Frame sizes differ" }
+            require(format != ExportFormat.PNG || frames.size == 1) { "PNG accepts exactly one frame" }
+            require(format != ExportFormat.GIF || 100 % fps == 0) { "GIF FPS must divide 100 (centisecond timing)" }
+            val target = destination.toAbsolutePath().normalize()
+            require(target.fileName.toString().lowercase().endsWith(".${format.name.lowercase()}")) { "Output extension does not match format" }
+            require(!Files.exists(target, java.nio.file.LinkOption.NOFOLLOW_LINKS)) { "Output already exists" }
+            val parent = requireNotNull(target.parent) { "Missing output directory" }
+            temp = Files.createTempFile(parent, ".vibetoon-export-", ".tmp")
+            when (format) {
+                ExportFormat.PNG -> Files.newOutputStream(temp).use { check(ImageIO.write(frames.single(), "png", it)) { "PNG encoder unavailable" } }
+                ExportFormat.ZIP -> Files.newOutputStream(temp).use { output -> ZipOutputStream(output).use { zip ->
+                    frames.forEachIndexed { i, image ->
+                        val entry = ZipEntry("frame-${i.toString().padStart(6, '0')}.png"); entry.time = 0L
+                        zip.putNextEntry(entry)
+                        val png = ByteArrayOutputStream().use { output -> check(ImageIO.write(image, "png", output)) { "PNG encoder unavailable" }; output.toByteArray() }
+                        zip.write(png); zip.closeEntry()
+                    }
+                } }
+                ExportFormat.GIF -> writeGif(temp, frames, fps)
+                ExportFormat.MOV -> writeMov(temp, frames, fps)
+            }
+            // No REPLACE_EXISTING: never intentionally overwrite an existing user file.
+            Files.move(temp, target)
+            temp = null
+            ExportResult.Success(target, frames.size)
+        } catch (e: Exception) {
+            ExportResult.Failure("Export failed: ${e.message ?: e.javaClass.simpleName}")
+        } finally {
+            if (temp != null) try { Files.deleteIfExists(temp) } catch (_: Exception) { }
+        }
+    }
+
+    private fun writeGif(path: Path, frames: List<BufferedImage>, fps: Int) {
+        val writer = ImageIO.getImageWritersByFormatName("gif").asSequence().firstOrNull() ?: error("GIF encoder unavailable")
+        try {
+            ImageIO.createImageOutputStream(path.toFile()).use { output ->
+                checkNotNull(output); writer.output = output; writer.prepareWriteSequence(null)
+                for (frame in frames) {
+                    val meta = writer.getDefaultImageMetadata(javax.imageio.ImageTypeSpecifier.createFromRenderedImage(frame), writer.defaultWriteParam)
+                    val name = meta.nativeMetadataFormatName
+                    val root = meta.getAsTree(name) as IIOMetadataNode
+                    val gce = (0 until root.length).map { root.item(it) }.filterIsInstance<IIOMetadataNode>().first { it.nodeName == "GraphicControlExtension" }
+                    gce.setAttribute("delayTime", (100 / fps).toString())
+                    gce.setAttribute("disposalMethod", "restoreToBackgroundColor")
+                    meta.setFromTree(name, root)
+                    writer.writeToSequence(IIOImage(frame, null, meta), writer.defaultWriteParam)
+                }
+                writer.endWriteSequence()
+            }
+        } finally { writer.dispose() }
+    }
+
+    private fun writeMov(path: Path, frames: List<BufferedImage>, fps: Int) {
+        NIOUtils.writableChannel(path.toFile()).use { channel ->
+            val muxer = MP4Muxer.createMP4Muxer(channel, Brand.MOV)
+            val first = frames.first()
+            val track = muxer.addVideoTrack(Codec.PNG, VideoCodecMeta.createSimpleVideoCodecMeta(Size(first.width, first.height), ColorSpace.RGB))
+            frames.forEachIndexed { i, image ->
+                // MOV PNG sample entry is declared 24-bit by JCodec: make alpha policy explicit.
+                val opaque = BufferedImage(image.width, image.height, BufferedImage.TYPE_INT_RGB)
+                val g = opaque.createGraphics()
+                try { g.color = Color.BLACK; g.fillRect(0, 0, image.width, image.height); g.drawImage(image, 0, 0, null) } finally { g.dispose() }
+                val bytes = ByteArrayOutputStream().use { output -> check(ImageIO.write(opaque, "png", output)); output.toByteArray() }
+                track.addFrame(Packet.createPacket(ByteBuffer.wrap(bytes), i.toLong(), fps, 1, i.toLong(), Packet.FrameType.KEY, null))
+            }
+            muxer.finish()
+        }
+    }
+}

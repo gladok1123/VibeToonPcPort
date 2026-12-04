@@ -7,6 +7,7 @@ object NativeSmoke {
     @Synchronized fun load() {
         if (loaded) return
         val directory = System.getProperty("vibetoon.native.dir")
+            ?: System.getProperty("compose.application.resources.dir")
             ?: error("Set vibetoon.native.dir to the absolute native DLL directory")
         System.load(File(directory, "vibetoon_native.dll").absolutePath)
         loaded = true
