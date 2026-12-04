@@ -21,7 +21,14 @@
 
 - `domain/src/main/kotlin/com/vibetoon/domain/anim/FrameRates.kt` и `TimeFormat.kt` скопированы побайтово из e867 (Git blob соответственно `154619a3340ca3745ed0f1f9ea0c4c90e1254360` и `f14e8437f58d0aa2788ce0f2ba1b32c9c35d659e`); второй содержит `TimelineZoom`. Перенос не означает реализацию timeline/playback/export.
 - Добавлены отдельный JVM module и зависимость Desktop от него, пять тестовых методов с выбранными проверками частоты из исходного `FrameRatesTest` и дополнительными проверками TimeFormat. Тесты не включают интеграцию GIF encoder, PlaybackMath, ExportMath или ProjectJson.
-- Локально Kotlin compiler 2.0.21 и JRE 17 собрали два файла; пять тестовых методов прошли через отдельный standalone runner с `kotlin.test` (это не Gradle/JUnit). `PaintBackupPolicyTest` собран и прошёл через Linux g++ C++17, не GL-тест. Gradle/JVM и Windows CI изменений ожидаются отдельно.
+- Локально Kotlin compiler 2.0.21 и JRE 17 собрали два файла; пять тестовых методов прошли через отдельный standalone runner с `kotlin.test` (это не Gradle/JUnit). `PaintBackupPolicyTest` собран и прошёл через Linux g++ C++17, не GL-тест. Результат Gradle/JVM и Windows CI приведён ниже.
 - Новых UI-элементов, ассетов, лицензий или токенов нет. S2-06 остаётся только изолированным preview, без композиции PSD; CI с Microsoft Basic Render Driver не приравнивается к физическому GPU.
 
 Остались S2 `LayerRecord.has_alpha`, инструментальное профилирование утечек, полный Android API / R8 minified / все 57 вызовов RenderNative; S1 физические NVIDIA/AMD/Intel Iris Xe, DPI 100/150/200%, ручное закрытие и 30 минут RAM/VRAM; S5 физическое перо Windows Ink. См. `sprint2-smoke.md`.
+
+
+## Результат Windows CI
+
+[47314025075](https://github.com/wsplrt/VibeToonPcPort/actions/runs/47314025075), проверенный кодовый commit `6ba62797b04caaecdcbec90cef16cc830a7bef34`: **success**. Выполнились `:domain:compileKotlin`, `:domain:compileTestKotlin` и `:domain:test` (не NO-SOURCE), `:desktop:assemble`, `:desktop:test`, native build, CTest, PSD JNI 60 слоёв, PSD host pixel/alpha/isolation smoke и прежние Compose smoke. Проверено на Windows CI с Microsoft Basic Render Driver, не на физическом GPU; запуск не проверяет Android/R8, полный domain, repository/import, ViewModel, i18n или физическую приёмку. Локальный standalone Kotlin runner и Linux native policy test описаны выше отдельно от CI.
+
+Номера и критерии остальных S3-задач, кроме явно указанных в `audit-e867fff6.md` S3-03/S3-05 и описанных направлений domain/i18n/DTO, в имеющемся аудите явно не приведены — [NOT FOUND]; не назначаем им вымышленные номера или отдельные часы. Дальнейший перенос должен следовать согласованному MVP-срезу, а не считаться полностью выполненным по этим двум JVM-файлам.
