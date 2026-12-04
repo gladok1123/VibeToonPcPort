@@ -8,3 +8,7 @@ dependencies { testImplementation(kotlin("test")) }
 tasks.test {
     testLogging { events("passed", "skipped", "failed") }
 }
+
+dependencies {
+    implementation("org.apache.commons:commons-compress:1.26.2")
+}

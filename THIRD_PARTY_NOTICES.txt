@@ -32,3 +32,8 @@ This inventory is incomplete and is not a release-ready licensing audit.
    License: MIT (package metadata and LICENSE). Its transitive dependencies
    require separate license review if distributed; generated metadata is not a
    substitute for a Photoshop/Photopea or human validation.
+
+6. Apache Commons Compress 1.26.2 - ZIP staging prototype (JVM dependency).
+   Copyright The Apache Software Foundation. Apache License 2.0.
+   Include the dependency's LICENSE and NOTICE in any distribution, and
+   review its transitive dependencies and notices before release.

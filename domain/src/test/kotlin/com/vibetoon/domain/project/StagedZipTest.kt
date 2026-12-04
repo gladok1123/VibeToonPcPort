@@ -1,0 +1,71 @@
+package com.vibetoon.domain.project
+
+import org.apache.commons.compress.archivers.zip.ZipArchiveEntry
+import org.apache.commons.compress.archivers.zip.ZipArchiveOutputStream
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFails
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class StagedZipTest {
+    private data class Item(val name: String, val data: ByteArray = byteArrayOf(), val mode: Int = 0)
+    private fun archive(path: Path, vararg items: Item) {
+        ZipArchiveOutputStream(Files.newOutputStream(path)).use { z ->
+            for (item in items) {
+                val e = ZipArchiveEntry(item.name)
+                if (item.mode != 0) e.unixMode = item.mode
+                z.putArchiveEntry(e); z.write(item.data); z.closeArchiveEntry()
+            }
+        }
+    }
+    private fun temp(test: (Path, Path) -> Unit) {
+        val root = Files.createTempDirectory("vt-staged-test-")
+        val staging = Files.createDirectory(root.resolve("staging"))
+        try { test(root, staging) } finally {
+            Files.walk(root).use { s -> s.sorted(Comparator.reverseOrder()).forEach { Files.deleteIfExists(it) } }
+        }
+    }
+    private fun isEmpty(dir: Path) = Files.list(dir).use { !it.findAny().isPresent }
+    private fun rejected(root: Path, staging: Path, vararg items: Item, limits: StagedZip.Limits = StagedZip.Limits()) {
+        val zip = root.resolve("bad.zip")
+        archive(zip, *items)
+        assertFails { StagedZip.extract(zip, staging, limits) }
+        assertTrue(isEmpty(staging), "partial staging was not removed")
+    }
+
+    @Test fun successfulUnicodeAndClose() = temp { root, staging ->
+        val zip = root.resolve("ok.zip")
+        archive(zip, Item("Слой 🎨/project.json", "hello".toByteArray()), Item("other/", mode = 0x41ED))
+        val stage = StagedZip.extract(zip, staging)
+        val path = stage.root
+        assertEquals("hello", Files.readString(path.resolve("Слой 🎨/project.json")))
+        assertTrue(Files.isDirectory(path.resolve("other")))
+        stage.close(); assertFalse(Files.exists(path)); stage.close()
+        assertTrue(isEmpty(staging))
+    }
+    @Test fun invalidPathsAndSpecialEntriesCleanup() = temp { root, staging ->
+        for (name in listOf("../outside", "/absolute", "C:\\escape", "\\\\server\\x", "a/../b", "NUL.txt")) {
+            rejected(root, staging, Item("valid", byteArrayOf(1)), Item(name, byteArrayOf(2)))
+        }
+        rejected(root, staging, Item("link", "outside".toByteArray(), 0xA1FF)) // Unix symlink
+        rejected(root, staging, Item("pipe", mode = 0x11A4)) // Unix FIFO
+        assertFalse(Files.exists(root.resolve("outside")))
+    }
+    @Test fun boundedEntriesAndExpandedBytesCleanup() = temp { root, staging ->
+        rejected(root, staging, Item("a", byteArrayOf(1)), Item("b", byteArrayOf(2)), limits = StagedZip.Limits(entries = 1))
+        rejected(root, staging, Item("big", ByteArray(17)), limits = StagedZip.Limits(bytes = 16))
+        val zip = root.resolve("ok.zip"); archive(zip, Item("a", ByteArray(16)))
+        StagedZip.extract(zip, staging, StagedZip.Limits(bytes = 16)).use { assertEquals(16L, Files.size(it.root.resolve("a"))) }
+    }
+    @Test fun collisionsAndCorruptArchivesCleanup() = temp { root, staging ->
+        rejected(root, staging, Item("a.txt"), Item("A.txt"))
+        rejected(root, staging, Item("é.txt"), Item("e\u0301.txt"))
+        rejected(root, staging, Item("a"), Item("a/b"))
+        rejected(root, staging, Item("a/b"), Item("A/c"))
+        val corrupt = root.resolve("corrupt.zip"); Files.write(corrupt, byteArrayOf(1,2,3))
+        assertFails { StagedZip.extract(corrupt, staging) }; assertTrue(isEmpty(staging))
+    }
+}

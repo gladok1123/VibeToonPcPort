@@ -17,6 +17,15 @@ sealed class ProjectSelection {
             require(id == null || layers.any { it.id == id }) { "Unknown layer id" }
             return Open(projectId, layers, id)
         }
+        val selectedLayer: LayerSummary? get() = layers.firstOrNull { it.id == selectedLayerId }
+
+        /** Preserve selection by id when possible; otherwise clear it. */
+        fun updateLayers(updated: List<LayerSummary>): Open {
+            val snapshot = create(projectId, updated)
+            return if (selectedLayerId != null && snapshot.layers.any { it.id == selectedLayerId })
+                snapshot.select(selectedLayerId) else snapshot
+        }
+
         fun close(): ProjectSelection = Closed
 
         companion object {
