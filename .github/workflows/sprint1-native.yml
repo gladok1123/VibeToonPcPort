@@ -6,6 +6,8 @@ on:
       - 'app/src/main/cpp/**'
       - 'app/src/test/cpp/**'
       - 'desktop/**'
+      - 'tools/psd/**'
+      - 'docs/windows/fixtures/**'
       - 'gradle/**'
       - 'gradlew*'
       - '*gradle*'
