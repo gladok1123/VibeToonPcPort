@@ -101,7 +101,7 @@ jobs:
             Run 'Compose triangle and renderer smoke' { .\gradlew.bat :desktop:triangleComposeSmoke :desktop:rendererComposeSmoke :desktop:psdComposeSmoke --no-daemon }
             Run 'Create experimental portable' { pwsh -NoProfile -File tools/windows/package-portable.ps1 }
             $portable = Join-Path $env:GITHUB_WORKSPACE 'desktop/build/compose/binaries/main/app/VibeToonPreview'
-            foreach ($file in @('VibeToonPreview.exe', 'LICENSE', 'THIRD_PARTY_NOTICES.txt', 'libEGL.dll', 'libGLESv2.dll', 'libz.dll', 'runtime/bin/jawt.dll', 'licenses/ANGLE.txt', 'licenses/ANGLE-xxHash.txt', 'licenses/Zlib-vcpkg.txt', 'licenses/PSD-SDK.txt', 'licenses/JCodec.txt', 'licenses/JSR305.txt', 'licenses/Apache-2.0.txt', 'licenses/Commons-Compress-NOTICE.txt', 'SHA256SUMS.txt')) {
+            foreach ($file in @('VibeToonPreview.exe', 'LICENSE', 'THIRD_PARTY_NOTICES.txt', 'libEGL.dll', 'libGLESv2.dll', 'libz.dll', 'runtime/bin/jawt.dll', 'licenses/ANGLE.txt', 'licenses/ANGLE-xxHash.txt', 'licenses/Zlib-vcpkg.txt', 'licenses/Chromium.txt', 'licenses/Chromium-zlib.txt', 'licenses/PSD-SDK.txt', 'licenses/JCodec.txt', 'licenses/JSR305.txt', 'licenses/Apache-2.0.txt', 'licenses/Commons-Compress-NOTICE.txt', 'SHA256SUMS.txt')) {
               if (!(Test-Path (Join-Path $portable $file))) { throw "Portable missing $file" }
             }
             if (!(Get-ChildItem $portable -Recurse -Filter vibetoon_native.dll)) { throw 'Portable native DLL missing' }

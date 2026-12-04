@@ -17,6 +17,8 @@ $inputs = [ordered]@{
     'licenses/ANGLE.txt' = (Join-Path $angle 'share/angle/copyright')
     'licenses/ANGLE-xxHash.txt' = (Join-Path $root 'desktop/src/main/resources/licenses/angle-xxhash/LICENSE')
     'licenses/Zlib-vcpkg.txt' = (Join-Path $angle 'share/zlib/copyright')
+    'licenses/Chromium.txt' = (Join-Path $root 'desktop/src/main/resources/licenses/chromium/LICENSE')
+    'licenses/Chromium-zlib.txt' = (Join-Path $root 'desktop/src/main/resources/licenses/chromium-zlib/LICENSE')
     'licenses/PSD-SDK.txt' = (Join-Path $root 'app/src/main/cpp/third_party/psd_sdk/LICENSE')
     'licenses/JCodec.txt' = (Join-Path $root 'desktop/src/main/resources/licenses/jcodec/LICENSE')
     'licenses/JSR305.txt' = (Join-Path $root 'desktop/src/main/resources/licenses/jsr305/LICENSE')
@@ -52,7 +54,7 @@ if ((Get-FileHash -LiteralPath $packagedNative[0].FullName -Algorithm SHA256).Ha
 foreach ($name in @('libEGL.dll', 'libGLESv2.dll', 'libz.dll', 'LICENSE', 'THIRD_PARTY_NOTICES.txt')) { Copy-Item -LiteralPath $inputs[$name] -Destination (Join-Path $app $name) -Force }
 $licenses = Join-Path $app 'licenses'
 New-Item -ItemType Directory -Force $licenses | Out-Null
-foreach ($name in @('licenses/ANGLE.txt', 'licenses/ANGLE-xxHash.txt', 'licenses/Zlib-vcpkg.txt', 'licenses/PSD-SDK.txt', 'licenses/JCodec.txt', 'licenses/JSR305.txt', 'licenses/Apache-2.0.txt', 'licenses/Commons-Compress-NOTICE.txt', 'licenses/Commons-IO-NOTICE.txt', 'licenses/Commons-Lang-NOTICE.txt', 'licenses/Commons-Codec-NOTICE.txt', 'licenses/Catppuccin.txt', 'licenses/Tabler.txt')) {
+foreach ($name in @('licenses/ANGLE.txt', 'licenses/ANGLE-xxHash.txt', 'licenses/Zlib-vcpkg.txt', 'licenses/Chromium.txt', 'licenses/Chromium-zlib.txt', 'licenses/PSD-SDK.txt', 'licenses/JCodec.txt', 'licenses/JSR305.txt', 'licenses/Apache-2.0.txt', 'licenses/Commons-Compress-NOTICE.txt', 'licenses/Commons-IO-NOTICE.txt', 'licenses/Commons-Lang-NOTICE.txt', 'licenses/Commons-Codec-NOTICE.txt', 'licenses/Catppuccin.txt', 'licenses/Tabler.txt')) {
     Copy-Item -LiteralPath $inputs[$name] -Destination (Join-Path $app $name) -Force
 }
 # Verify every copied top-level DLL and legal file against its source, not merely existence.
