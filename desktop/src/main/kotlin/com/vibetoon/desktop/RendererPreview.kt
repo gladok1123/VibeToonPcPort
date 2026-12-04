@@ -23,6 +23,9 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
     private var failed = false
     private var playing = true
     private val layerState = DesktopLayerState() // worker only; no native resources
+    internal var onLayersChanged: ((LayerPanelState) -> Unit)? = null // EDT only
+    @Volatile internal var latestLayerPanel = LayerPanelState()
+        private set
     private var host = 0L // worker only
     private var hostWidth = 0
     private var hostHeight = 0
@@ -44,6 +47,30 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
             override fun componentShown(e: ComponentEvent) = invalidateFrame()
         })
         addPropertyChangeListener("graphicsConfiguration") { invalidateFrame() }
+    }
+
+    private fun publishLayers(snapshot: LayerPanelState) {
+        SwingUtilities.invokeLater {
+            if (!closed) { latestLayerPanel = snapshot; onLayersChanged?.invoke(snapshot) }
+        }
+    }
+
+    /** Serialize PSD reopen/decode/upload with drawFrame; recoverable errors keep the prior selection. */
+    internal fun selectLayer(index: Int) {
+        check(SwingUtilities.isEventDispatchThread())
+        if (closed || failed || psdPath == null || latestLayerPanel.selecting || latestLayerPanel.layers.isEmpty()) return
+        latestLayerPanel = latestLayerPanel.copy(selecting = true, error = null)
+        onLayersChanged?.invoke(latestLayerPanel)
+        worker.execute {
+            try {
+                check(host != 0L) { "Preview is still starting" }
+                selectPsdLayer(host, psdPath, index, layerState)
+                publishLayers(LayerPanelState.from(layerState))
+                SwingUtilities.invokeLater { if (!closed) invalidateFrame() }
+            } catch (e: Exception) {
+                publishLayers(LayerPanelState.from(layerState, "${e.javaClass.simpleName}: ${e.message}"))
+            }
+        }
     }
 
     fun setPlaying(value: Boolean) {
@@ -74,7 +101,10 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
                 if (host == 0L) {
                     host = if (triangle) NativeSmoke.createTriangleHost(pixelWidth, pixelHeight) else NativeSmoke.createHost(pixelWidth, pixelHeight)
                     hostWidth = pixelWidth; hostHeight = pixelHeight
-                    if (psdPath != null) loadPsdLayer(host, psdPath, layerIndex, layerState)
+                    if (psdPath != null) {
+                        loadPsdLayer(host, psdPath, layerIndex, layerState)
+                        publishLayers(LayerPanelState.from(layerState))
+                    }
                 } else if (hostWidth != pixelWidth || hostHeight != pixelHeight) {
                     NativeSmoke.resizeHost(host, pixelWidth, pixelHeight)
                     hostWidth = pixelWidth; hostHeight = pixelHeight
@@ -123,6 +153,7 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
         check(SwingUtilities.isEventDispatchThread())
         if (closed) return
         closed = true
+        onLayersChanged = null
         timer.stop()
         worker.execute {
             try { if (host != 0L) { NativeSmoke.closeHost(host); host = 0L } }

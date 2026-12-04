@@ -1,19 +1,14 @@
 package com.vibetoon.desktop
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.size
-import androidx.compose.material.Button
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.SwingPanel
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.res.painterResource
 import com.vibetoon.desktop.theme.CatppuccinTheme
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
@@ -49,6 +44,23 @@ fun main(args: Array<String>) = application {
                     delay(1000)
                     check(preview.framesCompleted == idle) { "Idle renderer kept rendering" }
                 }
+                if (psdSmoke) {
+                    val initial = preview.latestLayerPanel
+                    val target = initial.layers.indices.firstOrNull { it != initial.selectedIndex && isPreviewable(initial.layers[it]) }
+                        ?: error("PSD smoke needs a second previewable layer")
+                    val beforeSelection = preview.framesCompleted
+                    SwingUtilities.invokeLater { preview.selectLayer(target) }
+                    var attempts = 0
+                    while ((preview.latestLayerPanel.selectedIndex != target || preview.framesCompleted <= beforeSelection) && attempts++ < 100) delay(100)
+                    check(preview.latestLayerPanel.selectedIndex == target && preview.framesCompleted > beforeSelection && preview.latestLayerPanel.error == null) {
+                        "Layer selection failed: ${preview.latestLayerPanel}"
+                    }
+                    SwingUtilities.invokeLater { preview.selectLayer(-1) }
+                    attempts = 0
+                    while (preview.latestLayerPanel.error == null && attempts++ < 100) delay(100)
+                    check(preview.latestLayerPanel.selectedIndex == target && preview.latestLayerPanel.error != null) { "Invalid selection changed state" }
+                    println("PSD interactive worker selection/repaint and invalid index smoke OK; not document composition")
+                }
                 val before = preview.framesCompleted
                 state.size = androidx.compose.ui.unit.DpSize(800.dp, 600.dp)
                 delay(3000)
@@ -62,24 +74,27 @@ fun main(args: Array<String>) = application {
         }
     }
     Window(onCloseRequest = ::exitApplication, title = if (triangle) "ANGLE triangle S1 preview" else "VibeToon Windows renderer preview", state = state) {
+        var layerPanel by remember(preview) { mutableStateOf(LayerPanelState()) }
+        DisposableEffect(preview) {
+            // Compose Desktop window callbacks and Swing listeners use the AWT event thread.
+            preview?.onLayersChanged = { layerPanel = it }
+            preview?.let { layerPanel = it.latestLayerPanel }
+            onDispose { preview?.onLayersChanged = null; preview?.let { SwingUtilities.invokeLater { it.close() } } }
+        }
         MaterialTheme(colors = CatppuccinTheme.colors) {
             Column(Modifier.fillMaxSize().background(MaterialTheme.colors.background)) {
-                Row {
-                    Text(if (triangle) "ANGLE triangle · CPU readback" else "VibeToon · Renderer S1 preview")
-                    if (triangle && preview != null) Button(onClick = {
-                        playing = !playing
-                        SwingUtilities.invokeLater { preview.setPlaying(playing) }
-                    }) {
-                        Image(painter = painterResource(if (playing) "assets/tabler/player-pause.svg" else "assets/tabler/player-play.svg"),
-                            contentDescription = null, modifier = Modifier.size(16.dp),
-                            colorFilter = ColorFilter.tint(MaterialTheme.colors.onPrimary))
-                        Text(if (playing) "Pause" else "Resume")
-                    }
+                Text(if (psdPath != null) "Isolated layer preview — not PSD composition" else "VibeToon · preview shell")
+                Row(Modifier.weight(1f).fillMaxSize()) {
+                    EditorToolbar()
+                    if (preview != null) {
+                        SwingPanel(factory = { preview }, modifier = Modifier.weight(1f).fillMaxSize())
+                    } else Text("Native startup failed: ${startup.exceptionOrNull()?.message}", modifier = Modifier.weight(1f))
+                    LayerPanel(layerPanel, psdPath != null) { preview?.selectLayer(it) }
                 }
-                if (preview != null) {
-                    DisposableEffect(preview) { onDispose { SwingUtilities.invokeLater { preview.close() } } }
-                    SwingPanel(factory = { preview }, modifier = Modifier.weight(1f).fillMaxSize())
-                } else Text("Native startup failed: ${startup.exceptionOrNull()?.message}")
+                TimelinePanel(triangle, playing) {
+                    playing = !playing
+                    preview?.let { SwingUtilities.invokeLater { it.setPlaying(playing) } }
+                }
             }
         }
     }
