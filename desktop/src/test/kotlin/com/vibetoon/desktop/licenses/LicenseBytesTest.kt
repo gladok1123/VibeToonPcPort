@@ -8,6 +8,7 @@ import kotlin.test.assertEquals
 class LicenseBytesTest {
     @Test fun licenseAndNoticeBytesRemainPinned() {
         val expected = mapOf(
+            "angle-xxhash/LICENSE" to "86ec6953794503942b70fcd4f35b565d44f63f703b7037ce44dad965c4aaae91",
             "apache-2.0/LICENSE" to "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
             "jcodec/LICENSE" to "6efafe168148923d10c15f222c737e4b64afede7414dd2372b48471fb1f37274",
             "jsr305/LICENSE" to "f1aaf45844a32fefb9cf7eca8088bc4fe8ee3c4518ec944c89627ef4881d073b",

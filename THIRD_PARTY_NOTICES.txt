@@ -7,10 +7,18 @@ This inventory is incomplete and is not a release-ready licensing audit.
 1. ANGLE (libEGL.dll, libGLESv2.dll) - OpenGL ES on Direct3D
    Copyright The ANGLE Project Authors
    License: BSD 3-Clause
-   When the DLLs are distributed, include the ANGLE license text and the
-   notices of ANGLE's own third-party dependencies, taken from
-   <vcpkg>/installed/x64-windows/share/angle/copyright.
-   Verify transitive component licenses and notices separately.
+   The pinned vcpkg port installs ANGLE's own LICENSE as share/angle/copyright;
+   that file alone does NOT establish inclusion of ANGLE's third-party notices.
+   The port manifest declares zlib, egl-registry and opengl-registry; its
+   portfile also fetches Chromium's third_party/zlib separately; the build
+   system compiles its compression wrapper and xxHash and links ZLIB::ZLIB.
+   The portable script includes libz.dll and the vcpkg zlib copyright. The
+   actual PE imports and all embedded third-party notices still require audit.
+   xxHash 0.8.2, copyright 2012-2014 Yann Collet, BSD 2-Clause; source and text:
+   https://github.com/google/angle/tree/d9fc4a372074b1079c193c422fc4a180e79b6636/src/common/third_party/xxhash
+   desktop/src/main/resources/licenses/angle-xxhash/LICENSE
+   Sources: https://github.com/microsoft/vcpkg/tree/aa51188912cc6622d21fef9663697914f94e2855/ports/angle
+   and https://github.com/microsoft/vcpkg/tree/aa51188912cc6622d21fef9663697914f94e2855/ports/zlib
 
 2. vcpkg (build tool only, not distributed) - MIT License.
 
@@ -75,3 +83,11 @@ This inventory is incomplete and is not a release-ready licensing audit.
     contents, JDK and packaging/build-tool licenses remain to be audited.
     WiX is downloaded by Compose packaging as a build tool; an installer has
     not been built or audited.
+
+11. zlib vcpkg port 1.4 (license: Zlib, see share/zlib/copyright in the
+    pinned vcpkg install), declared by ANGLE's manifest. Build uses the dynamic
+    x64-windows triplet and ANGLE's build system links ZLIB::ZLIB. Verify the
+    actual imports and shipped DLL version against the built binaries. ANGLE
+    also fetches Chromium's zlib source at 4028ebf8710ee39d2286cb0f847f9b95c59f84d8;
+    independently audit its licensing, provenance and actual inclusion. EGL
+    registry and OpenGL registry headers and their notices remain to be audited.

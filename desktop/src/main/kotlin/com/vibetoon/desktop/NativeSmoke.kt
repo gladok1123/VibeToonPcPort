@@ -9,6 +9,12 @@ object NativeSmoke {
         val directory = System.getProperty("vibetoon.native.dir")
             ?: System.getProperty("compose.application.resources.dir")
             ?: error("Set vibetoon.native.dir to the absolute native DLL directory")
+        // JAWT is a dependency of the JNI DLL. A packaged headless CLI may
+        // load native code before AWT has started, and the bundled runtime's
+        // bin directory need not be on PATH. Load the JDK's own JAWT first.
+        if (System.getProperty("os.name").startsWith("Windows")) {
+            System.load(File(System.getProperty("java.home"), "bin/jawt.dll").absolutePath)
+        }
         System.load(File(directory, "vibetoon_native.dll").absolutePath)
         loaded = true
     }
