@@ -8,3 +8,7 @@
 
 # Large PSD fixture downloaded from pinned upstream; not a build artifact
 /fixtures/psd/test.psd
+
+# Python tool bytecode
+__pycache__/
+*.pyc
