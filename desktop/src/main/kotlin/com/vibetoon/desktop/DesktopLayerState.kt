@@ -1,6 +1,7 @@
 package com.vibetoon.desktop
 
 import com.vibetoon.domain.project.LayerSelectionController
+import com.vibetoon.domain.project.LayerSelectionSnapshot
 import com.vibetoon.domain.project.LayerSummary
 import com.vibetoon.domain.project.ProjectSelection
 import com.vibetoon.nativebridge.LayerInfo
@@ -43,6 +44,21 @@ internal class DesktopLayerState {
         if (controller.selection !is ProjectSelection.Open) { error = Error.NO_OPEN_PROJECT; return false }
         val layer = if (index == null) null else records.getOrNull(index) ?: run { error = Error.UNKNOWN_INDEX; return false }
         check(controller.select(layer?.id)) { "Desktop/controller layer snapshots diverged" }
+        error = null
+        return true
+    }
+
+    /** Returns bytes only for an open state. The caller controls any persistence and privacy. */
+    fun snapshot(): ByteArray? = (controller.selection as? ProjectSelection.Open)?.let(LayerSelectionSnapshot::encode)
+
+    /** Restore only into the same open project and existing id/name; failure leaves state untouched. */
+    fun restore(bytes: ByteArray): Boolean {
+        val open = controller.selection as? ProjectSelection.Open ?: return false
+        val saved = LayerSelectionSnapshot.decode(bytes) ?: return false
+        if (saved.projectId != open.projectId) return false
+        val target = saved.selected
+        if (target != null && records.none { it.id == target.id && it.name == target.name }) return false
+        check(controller.select(target?.id)) { "Desktop/controller layer snapshots diverged" }
         error = null
         return true
     }
