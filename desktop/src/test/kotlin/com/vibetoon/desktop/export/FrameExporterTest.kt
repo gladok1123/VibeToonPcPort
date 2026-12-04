@@ -48,7 +48,7 @@ class FrameExporterTest {
                         assertEquals("ftyp", String(header, 4, 4, Charsets.US_ASCII)); assertEquals("qt  ", String(header, 8, 4, Charsets.US_ASCII))
                         val track = assertNotNull(MP4Demuxer.createMP4Demuxer(channel).videoTrack)
                         for (expected in listOf(red, green)) {
-                            val packet = assertNotNull(track.nextFrame()); assertEquals(10, packet.timescale); assertEquals(1, packet.duration)
+                            val packet = assertNotNull(track.nextFrame()); assertEquals(10, packet.timescale); assertEquals(1L, packet.duration)
                             val bytes = ByteArray(packet.data.remaining()); packet.data.get(bytes)
                             assertEquals(expected.getRGB(1, 1), ImageIO.read(ByteArrayInputStream(bytes)).getRGB(1, 1))
                         }
