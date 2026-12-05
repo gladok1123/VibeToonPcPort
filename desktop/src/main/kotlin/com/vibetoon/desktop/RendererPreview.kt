@@ -53,6 +53,8 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
     private var lastPoint = 0f to 0f
     private var queuedPenEvents = 0
     private var workerStrokeFailed = false // worker only
+    private var workerTerminalFailure = false // worker only; reject queued work after a fatal failure
+    private var failRecoveryForSmoke = false // worker only; deterministic process smoke
     @Volatile private var recoveryEpoch = 0
     @Volatile private var recovering = false
     @Volatile internal var recoveryCount = 0
@@ -212,14 +214,14 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
             var failure: String? = null
             var recovered = false
             try {
-                if (epoch == recoveryEpoch) {
+                if (!workerTerminalFailure && epoch == recoveryEpoch) {
                     if (phase == PenPhase.DOWN) workerStrokeFailed = false
                     if (!workerStrokeFailed) event.send(host)
                 }
             } catch (e: Exception) {
                 recovered = recoverAfterLoss(e)
                 failure = if (recovered) null else "Stroke failed: ${e.message}"
-                if (!recovered && !workerStrokeFailed && phase != PenPhase.DOWN) {
+                if (!recovered && !isPreviewContextLoss(e) && !workerStrokeFailed && phase != PenPhase.DOWN) {
                     try { event.copy(phase = PenPhase.CANCEL).send(host) } catch (_: Exception) { }
                 }
                 workerStrokeFailed = true
@@ -229,11 +231,13 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
                     queuedPenEvents--
                     if (failure != null) {
                         mouseDown = false
-                        latestLayerPanel = latestLayerPanel.copy(error = failure)
-                        onLayersChanged?.invoke(latestLayerPanel)
+                        if (!failed) {
+                            latestLayerPanel = latestLayerPanel.copy(error = failure)
+                            onLayersChanged?.invoke(latestLayerPanel)
+                        }
                     }
                     if (phase == PenPhase.UP || phase == PenPhase.CANCEL || failure != null) finishingStroke = false
-                    invalidateFrame()
+                    if (!failed) invalidateFrame()
                 }
             }
         }
@@ -241,7 +245,27 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
 
     private fun publishLayers(snapshot: LayerPanelState) {
         SwingUtilities.invokeLater {
-            if (!closed) { latestLayerPanel = snapshot; onLayersChanged?.invoke(snapshot) }
+            if (!closed && !failed) { latestLayerPanel = snapshot; onLayersChanged?.invoke(snapshot) }
+        }
+    }
+
+    /** Worker creates the snapshot; all renderer/UI state changes happen together on the EDT. */
+    private fun publishRendererFailure(detail: String) {
+        workerTerminalFailure = true
+        val snapshot = if (psdPath != null) failedLayerPanel(layerState, detail) else null
+        SwingUtilities.invokeLater {
+            if (!closed) {
+                busy = false; recovering = false; failed = true; timer.stop()
+                mouseDown = false; finishingStroke = false; frame = null
+                lastError = detail; message = "Renderer error: $detail"; canvas.repaint()
+                if (snapshot != null) { latestLayerPanel = snapshot; onLayersChanged?.invoke(snapshot) }
+            }
+        }
+    }
+
+    private fun logSelectionCleanupFailures(error: Throwable) {
+        selectionCleanupFailures(error).forEach {
+            System.err.println("Selection document cleanup also failed: ${it.javaClass.simpleName}: ${it.message}")
         }
     }
 
@@ -253,6 +277,7 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
         latestLayerPanel = latestLayerPanel.copy(selecting = true, error = null)
         onLayersChanged?.invoke(latestLayerPanel)
         worker.execute {
+            if (workerTerminalFailure) return@execute
             try {
                 check(host != 0L) { "Preview is still starting" }
                 selectPsdLayer(host, psdPath, index, layerState)
@@ -260,22 +285,12 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
                 SwingUtilities.invokeLater { if (!closed) invalidateFrame() }
             } catch (e: Exception) {
                 // Preserve cleanup diagnostics even when the original failure drives context recovery.
-                (e.suppressed.toList() + (e.cause?.suppressed?.toList() ?: emptyList())).forEach {
-                    System.err.println("Selection document cleanup also failed: ${it.javaClass.simpleName}: ${it.message}")
-                }
+                logSelectionCleanupFailures(e)
                 if (!recoverAfterLoss(e)) {
-                    val uncertain = e is SelectionUploadUncertainException || isPreviewContextLoss(e)
+                    if (isPreviewContextLoss(e)) return@execute // recovery failure already published
                     val detail = "${e.javaClass.simpleName}: ${e.message}"
-                    val snapshot = LayerPanelState.from(layerState, detail, unavailable = uncertain)
-                    if (uncertain) {
-                        SwingUtilities.invokeLater {
-                            if (!closed) {
-                                failed = true; timer.stop(); frame = null; lastError = detail
-                                message = "Renderer error: $detail"; canvas.repaint()
-                                latestLayerPanel = snapshot; onLayersChanged?.invoke(snapshot)
-                            }
-                        }
-                    } else publishLayers(snapshot)
+                    if (e is SelectionUploadUncertainException) publishRendererFailure(detail)
+                    else publishLayers(LayerPanelState.from(layerState, detail))
                 }
             }
         }
@@ -290,6 +305,7 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
         return try {
             val old = host; host = 0L
             if (old != 0L) NativeSmoke.closeHost(old)
+            if (failRecoveryForSmoke) { failRecoveryForSmoke = false; error("Synthetic context recovery failure") }
             host = if (triangle) NativeSmoke.createTriangleHost(hostWidth, hostHeight) else NativeSmoke.createHost(hostWidth, hostHeight)
             val selected = layerState.selectedIndex
             if (psdPath != null && selected != null) selectPsdLayer(host, psdPath, selected, layerState)
@@ -300,10 +316,8 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
             }
             true
         } catch (failure: Throwable) {
-            SwingUtilities.invokeLater {
-                if (!closed) { recovering = false; mouseDown = false; finishingStroke = false; failed = true
-                    lastError = "Context recovery failed: ${failure.message}"; message = lastError!!; canvas.repaint() }
-            }
+            logSelectionCleanupFailures(failure)
+            publishRendererFailure("Context recovery failed: ${failure.javaClass.simpleName}: ${failure.message}")
             false
         }
     }
@@ -311,6 +325,16 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
     internal fun injectContextLossForSmoke() {
         check(SwingUtilities.isEventDispatchThread())
         worker.execute {
+            NativeSmoke.injectContextLossForSmoke(host)
+            SwingUtilities.invokeLater { if (!closed) invalidateFrame() }
+        }
+    }
+
+    /** Test-only failure after closing the old host; never represents a real driver failure. */
+    internal fun injectFailedRecoveryForSmoke() {
+        check(SwingUtilities.isEventDispatchThread())
+        worker.execute {
+            failRecoveryForSmoke = true
             NativeSmoke.injectContextLossForSmoke(host)
             SwingUtilities.invokeLater { if (!closed) invalidateFrame() }
         }
@@ -339,6 +363,7 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
         val pixelHeight = ceil(height * (transform?.scaleY ?: 1.0)).toInt().coerceIn(1, 4096)
         val angle = (System.nanoTime() / 1_000_000_000.0).toFloat()
         worker.execute {
+            if (workerTerminalFailure) return@execute
             val started = System.nanoTime()
             try {
                 if (host == 0L) {
@@ -380,15 +405,8 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
                     SwingUtilities.invokeLater { if (!closed) { busy = false; invalidateFrame() } }
                     return@execute
                 }
-                if (psdPath != null) publishLayers(LayerPanelState.from(layerState, "${e.javaClass.simpleName}: ${e.message}", unavailable = true))
-                SwingUtilities.invokeLater {
-                    if (!closed) {
-                        busy = false; failed = true; timer.stop()
-                        lastError = "${e.javaClass.simpleName}: ${e.message}"
-                        message = "Renderer error: $lastError"
-                        canvas.repaint()
-                    }
-                }
+                if (isPreviewContextLoss(e)) return@execute // recovery failure already published
+                publishRendererFailure("${e.javaClass.simpleName}: ${e.message}")
             }
         }
     }

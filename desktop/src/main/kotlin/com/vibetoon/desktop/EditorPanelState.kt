@@ -40,6 +40,10 @@ internal data class LayerPanelState(
     }
 }
 
+/** Last-known metadata is retained, but no selection, marker or input is presented as live. */
+internal fun failedLayerPanel(state: DesktopLayerState, detail: String): LayerPanelState =
+    LayerPanelState.from(state, detail, unavailable = true)
+
 /** All selected-record consumers use the same validated identity and physical index. */
 internal data class SelectedLayerRecord(val index: Int, val layer: LayerInfo, val marker: StaticPreviewTimelineMarker)
 

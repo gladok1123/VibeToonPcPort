@@ -7,6 +7,12 @@ internal class SelectionUploadUncertainException(cause: Exception) :
 internal fun isPreviewContextLoss(error: Throwable): Boolean =
     error is IllegalStateException && error.message?.startsWith("EGL_CONTEXT_LOST:") == true
 
+/** Cleanup errors may be attached to a wrapped primary exception. */
+internal fun selectionCleanupFailures(error: Throwable): List<Throwable> = buildList {
+    for (item in error.suppressed.toList() + (error.cause?.suppressed?.toList() ?: emptyList()))
+        if (none { it === item }) add(item)
+}
+
 /** Mark the exact boundary before the first potentially mutating upload; also covers document close. */
 internal fun <T> guardSelectionUpload(block: (markUploadAttempt: () -> Unit) -> T): T {
     var attempted = false

@@ -61,6 +61,19 @@ class SelectionUploadGuardTest {
         assertEquals(2, closes)
     }
 
+    @Test fun cleanupDiagnosticsIncludeWrappedFailuresWithoutDuplicateIdentity() {
+        val first = IllegalStateException("first close")
+        val second = IllegalStateException("second close")
+        val cause = IllegalStateException("upload")
+        cause.addSuppressed(first); cause.addSuppressed(second)
+        val wrapper = SelectionUploadUncertainException(cause)
+        wrapper.addSuppressed(first)
+        val failures = selectionCleanupFailures(wrapper)
+        assertEquals(2, failures.size)
+        assertSame(first, failures[0]); assertSame(second, failures[1])
+        assertTrue(selectionCleanupFailures(IllegalStateException("no cleanup")).isEmpty())
+    }
+
     @Test fun contextLossRemainsRecognizableForExistingRecoveryAndSuccessReturnsValue() {
         val loss = IllegalStateException("EGL_CONTEXT_LOST: injected")
         assertSame(loss, assertFailsWith<IllegalStateException> { guardSelectionUpload<Unit> { mark -> mark(); throw loss } })

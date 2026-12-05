@@ -155,9 +155,25 @@ fun main(args: Array<String>) {
                 state.size = androidx.compose.ui.unit.DpSize(800.dp, 600.dp)
                 delay(3000)
                 check(preview.lastError == null && preview.framesCompleted > before) { "Preview resize failed: ${preview.lastError}" }
+                if (psdSmoke) {
+                    val selectedBeforeFailure = preview.latestLayerPanel.selectedIndex
+                    SwingUtilities.invokeLater { preview.injectFailedRecoveryForSmoke() }
+                    var attempts = 0
+                    while (!preview.latestLayerPanel.unavailable && attempts++ < 150) delay(100)
+                    val failedPanel = preview.latestLayerPanel
+                    check(failedPanel.unavailable && failedPanel.selectedIndex == selectedBeforeFailure &&
+                        failedPanel.error?.contains("Synthetic context recovery failure") == true &&
+                        inputPreviewLayer(failedPanel) == null && panelNavigationTarget(true, failedPanel, 1) == null &&
+                        planSelectionRequest(failedPanel, selectedBeforeFailure ?: -1) == SelectionRequest.IGNORE_UNAVAILABLE) {
+                        "Synthetic recovery failure did not publish unavailable state: $failedPanel"
+                    }
+                    println("Synthetic recovery failure: unavailable panel, input and selection blocked; no real driver failure tested")
+                }
                 preview.setPlaying(false); preview.close()
                 val closed = withContext(Dispatchers.IO) { preview.awaitClosed(10000) }
-                check(closed && preview.lastError == null) { "Triangle close failed: ${preview.lastError}" }
+                check(closed && (if (psdSmoke) preview.lastError?.contains("Synthetic context recovery failure") == true else preview.lastError == null)) {
+                    "Preview close failed: ${preview.lastError}"
+                }
                 println("Compose ${if (triangle) "triangle animation" else "renderer idle"}/resize/close smoke OK; visual output and actual DPI not verified")
                 exitProcess(0)
             } catch (e: Throwable) { e.printStackTrace(); exitProcess(1) }

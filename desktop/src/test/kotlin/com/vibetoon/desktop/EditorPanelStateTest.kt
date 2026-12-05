@@ -205,6 +205,24 @@ class EditorPanelStateTest {
         assertEquals(SelectionRequest.IGNORE_UNAVAILABLE, planSelectionRequest(LayerPanelState.from(state), 0))
     }
 
+    @Test fun failedRecoverySnapshotRetainsOnlyLastKnownMetadataAndBlocksActions() {
+        val state = DesktopLayerState()
+        assertTrue(state.open("p", listOf(layer(42), layer(7))))
+        assertTrue(state.selectPhysicalIndex(0))
+        val failed = failedLayerPanel(state, "Context recovery failed: test")
+        assertTrue(failed.unavailable)
+        assertFalse(failed.selecting)
+        assertEquals(0, failed.selectedIndex)
+        assertEquals("Context recovery failed: test", failed.error)
+        assertTrue(selectedLayerMetadata(failed).first().startsWith("Last known PSD record 0"))
+        assertEquals("Preview unavailable · no timeline frames", isolatedTimelineCaption(true, failed))
+        assertNull(inputPreviewLayer(failed))
+        assertNull(panelNavigationTarget(true, failed, 1))
+        assertEquals(SelectionRequest.IGNORE_UNAVAILABLE, planSelectionRequest(failed, 1))
+        state.close()
+        assertEquals(2, failed.layers.size)
+    }
+
     @Test fun everyPanelIconIsPinnedAndAvailable() {
         val paths = listOf(EditorIcons.BRUSH, EditorIcons.ERASER, EditorIcons.SAVE, EditorIcons.UNDO,
             EditorIcons.REDO, EditorIcons.LAYERS, EditorIcons.VISIBLE, EditorIcons.HIDDEN, EditorIcons.PLAY, EditorIcons.PAUSE)
