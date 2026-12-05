@@ -34,7 +34,7 @@ class SelectionUploadGuardTest {
         val cleanup = IllegalStateException("close failed")
         val caught = assertFailsWith<IllegalStateException> {
             guardSelectionUpload<Unit> { mark ->
-                withSelectionDocument({ opens++; 12 }, { closes++; throw cleanup }) { _: Int -> mark(); throw primary }
+                withPsdDocument({ opens++; 12 }, { closes++; throw cleanup }) { _: Int -> mark(); throw primary }
             }
         }
         assertSame(primary, caught)
@@ -44,19 +44,19 @@ class SelectionUploadGuardTest {
         val upload = IllegalStateException("upload failed")
         val wrapped = assertFailsWith<SelectionUploadUncertainException> {
             guardSelectionUpload<Unit> { mark ->
-                withSelectionDocument({ 1 }, { throw cleanup }) { _: Int -> mark(); throw upload }
+                withPsdDocument({ 1 }, { throw cleanup }) { _: Int -> mark(); throw upload }
             }
         }
         assertSame(upload, wrapped.cause)
         assertSame(cleanup, upload.suppressed.single())
         val closeOnly = assertFailsWith<SelectionUploadUncertainException> {
-            guardSelectionUpload<Unit> { mark -> withSelectionDocument({ 1 }, { throw cleanup }) { _: Int -> mark() } }
+            guardSelectionUpload<Unit> { mark -> withPsdDocument({ 1 }, { throw cleanup }) { _: Int -> mark() } }
         }
         assertSame(cleanup, closeOnly.cause)
-        assertEquals(8, withSelectionDocument({ 7 }, { closes++ }) { it + 1 })
+        assertEquals(8, withPsdDocument({ 7 }, { closes++ }) { it + 1 })
         assertEquals(2, closes)
         assertFailsWith<IllegalArgumentException> {
-            withSelectionDocument<Int, Unit>({ throw IllegalArgumentException("open") }, { closes++ }) { }
+            withPsdDocument<Int, Unit>({ throw IllegalArgumentException("open") }, { closes++ }) { }
         }
         assertEquals(2, closes)
     }
@@ -72,6 +72,38 @@ class SelectionUploadGuardTest {
         assertEquals(2, failures.size)
         assertSame(first, failures[0]); assertSame(second, failures[1])
         assertTrue(selectionCleanupFailures(IllegalStateException("no cleanup")).isEmpty())
+    }
+
+    @Test fun initialOpenAndSelectionBothPreserveCleanupFailureAndPrimaryContextLoss() {
+        val loss = IllegalStateException("EGL_CONTEXT_LOST: first upload")
+        val close = IllegalStateException("initial PSD close failed")
+        var closed = 0
+        val caught = assertFailsWith<IllegalStateException> {
+            withPsdDocument({ 11L }, { closed++; throw close }) { _: Long -> throw loss }
+        }
+        assertSame(loss, caught)
+        assertSame(close, selectionCleanupFailures(caught).single())
+        assertTrue(isPreviewContextLoss(caught)); assertEquals(1, closed)
+    }
+
+    @Test fun recoveryDistinguishesInitialPsdFromCommittedSelection() {
+        val calls = mutableListOf<String>()
+        fun recover(hasPsd: Boolean, index: Int?) = restorePsdAfterRecovery(hasPsd, index,
+            initial = { calls += "initial" }, selected = { calls += "selected:$it" })
+        recover(false, null); assertTrue(calls.isEmpty())
+        recover(true, null); recover(true, 4)
+        assertEquals(listOf("initial", "selected:4"), calls)
+        val failure = IllegalStateException("reopen failed")
+        assertSame(failure, assertFailsWith<IllegalStateException> {
+            restorePsdAfterRecovery(true, null, initial = { throw failure }, selected = { error("must not select") })
+        })
+    }
+
+    @Test fun fatalSelectionErrorsAreClassifiedForFailClosedHandling() {
+        assertFalse(selectionNeedsShutdown(IllegalArgumentException("bad index")))
+        assertTrue(selectionNeedsShutdown(SelectionUploadUncertainException(IllegalStateException("upload"))))
+        assertTrue(selectionNeedsShutdown(AssertionError("fatal")))
+        assertFalse(selectionNeedsShutdown(IllegalStateException("EGL_CONTEXT_LOST: test")))
     }
 
     @Test fun contextLossRemainsRecognizableForExistingRecoveryAndSuccessReturnsValue() {

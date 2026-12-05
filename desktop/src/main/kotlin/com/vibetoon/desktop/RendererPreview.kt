@@ -263,9 +263,9 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
         }
     }
 
-    private fun logSelectionCleanupFailures(error: Throwable) {
+    private fun logPreviewRelatedFailures(error: Throwable) {
         selectionCleanupFailures(error).forEach {
-            System.err.println("Selection document cleanup also failed: ${it.javaClass.simpleName}: ${it.message}")
+            System.err.println("Preview operation accompanying error: ${it.javaClass.simpleName}: ${it.message}")
         }
     }
 
@@ -283,13 +283,13 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
                 selectPsdLayer(host, psdPath, index, layerState)
                 publishLayers(LayerPanelState.from(layerState))
                 SwingUtilities.invokeLater { if (!closed) invalidateFrame() }
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 // Preserve cleanup diagnostics even when the original failure drives context recovery.
-                logSelectionCleanupFailures(e)
+                logPreviewRelatedFailures(e)
                 if (!recoverAfterLoss(e)) {
                     if (isPreviewContextLoss(e)) return@execute // recovery failure already published
                     val detail = "${e.javaClass.simpleName}: ${e.message}"
-                    if (e is SelectionUploadUncertainException) publishRendererFailure(detail)
+                    if (selectionNeedsShutdown(e)) publishRendererFailure(detail)
                     else publishLayers(LayerPanelState.from(layerState, detail))
                 }
             }
@@ -307,8 +307,9 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
             if (old != 0L) NativeSmoke.closeHost(old)
             if (failRecoveryForSmoke) { failRecoveryForSmoke = false; error("Synthetic context recovery failure") }
             host = if (triangle) NativeSmoke.createTriangleHost(hostWidth, hostHeight) else NativeSmoke.createHost(hostWidth, hostHeight)
-            val selected = layerState.selectedIndex
-            if (psdPath != null && selected != null) selectPsdLayer(host, psdPath, selected, layerState)
+            restorePsdAfterRecovery(psdPath != null, layerState.selectedIndex,
+                initial = { loadPsdLayer(host, checkNotNull(psdPath), layerIndex, layerState) },
+                selected = { selectPsdLayer(host, checkNotNull(psdPath), it, layerState) })
             recoveryCount++
             publishLayers(LayerPanelState.from(layerState, "Graphics context reset: unsaved preview edits were lost"))
             SwingUtilities.invokeLater {
@@ -316,7 +317,7 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
             }
             true
         } catch (failure: Throwable) {
-            logSelectionCleanupFailures(failure)
+            logPreviewRelatedFailures(failure)
             publishRendererFailure("Context recovery failed: ${failure.javaClass.simpleName}: ${failure.message}")
             false
         }
@@ -367,8 +368,8 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
             val started = System.nanoTime()
             try {
                 if (host == 0L) {
-                    host = if (triangle) NativeSmoke.createTriangleHost(pixelWidth, pixelHeight) else NativeSmoke.createHost(pixelWidth, pixelHeight)
                     hostWidth = pixelWidth; hostHeight = pixelHeight
+                    host = if (triangle) NativeSmoke.createTriangleHost(pixelWidth, pixelHeight) else NativeSmoke.createHost(pixelWidth, pixelHeight)
                     if (psdPath != null) {
                         loadPsdLayer(host, psdPath, layerIndex, layerState)
                         publishLayers(LayerPanelState.from(layerState))
@@ -401,6 +402,7 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
                     }
                 }
             } catch (e: Throwable) {
+                logPreviewRelatedFailures(e)
                 if (recoverAfterLoss(e)) {
                     SwingUtilities.invokeLater { if (!closed) { busy = false; invalidateFrame() } }
                     return@execute

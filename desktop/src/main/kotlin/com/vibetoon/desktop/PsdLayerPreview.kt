@@ -5,19 +5,18 @@ import java.nio.ByteBuffer
 
 /** Isolated, fitted layer preview; not PSD document composition or export. All calls use the GL worker. */
 internal fun loadPsdLayer(host: Long, path: String, requestedIndex: Int?, state: DesktopLayerState) {
-    val doc = PsdNative.nativeOpen(path)
-    try {
+    withPsdDocument({ PsdNative.nativeOpen(path) }, { PsdNative.nativeClose(it) }) { doc ->
         val records = (0 until PsdNative.nativeGetLayerCount(doc)).map { PsdNative.nativeGetLayerInfo(doc, it) }
         check(state.open(path, records)) { "Invalid PSD layer list: ${state.error}" }
         val index = requestedIndex ?: records.indexOfFirst(::isPreviewable).takeIf { it >= 0 }
             ?: error("PSD contains no non-empty pixel layer")
         uploadLayer(host, doc, index, state)
-    } finally { PsdNative.nativeClose(doc) }
+    }
 }
 
 internal fun selectPsdLayer(host: Long, path: String, index: Int, state: DesktopLayerState) {
     guardSelectionUpload { markUploadAttempt ->
-        withSelectionDocument({ PsdNative.nativeOpen(path) }, { PsdNative.nativeClose(it) }) { doc ->
+        withPsdDocument({ PsdNative.nativeOpen(path) }, { PsdNative.nativeClose(it) }) { doc ->
             // Compare the full physical metadata list. This is not a pixel/file identity check.
             val count = PsdNative.nativeGetLayerCount(doc)
             require(index in 0 until count && count == state.layers.size) { "PSD layer list changed; reopen the preview" }

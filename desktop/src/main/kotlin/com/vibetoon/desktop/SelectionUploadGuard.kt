@@ -24,8 +24,18 @@ internal fun <T> guardSelectionUpload(block: (markUploadAttempt: () -> Unit) -> 
     }
 }
 
+/** Exceptions before upload can be reported without a fatal renderer error; Errors cannot. */
+internal fun selectionNeedsShutdown(error: Throwable): Boolean =
+    error !is Exception || error is SelectionUploadUncertainException
+
+/** Context recovery must reload the initial PSD if no selection was ever committed. */
+internal fun restorePsdAfterRecovery(hasPsd: Boolean, selectedIndex: Int?, initial: () -> Unit, selected: (Int) -> Unit) {
+    if (!hasPsd) return
+    if (selectedIndex == null) initial() else selected(selectedIndex)
+}
+
 /** Always close exactly once; a cleanup failure must not mask the original operation failure. */
-internal fun <D, T> withSelectionDocument(open: () -> D, close: (D) -> Unit, action: (D) -> T): T {
+internal fun <D, T> withPsdDocument(open: () -> D, close: (D) -> Unit, action: (D) -> T): T {
     val document = open()
     var failure: Throwable? = null
     try {
