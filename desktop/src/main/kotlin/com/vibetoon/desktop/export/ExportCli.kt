@@ -1,7 +1,13 @@
 package com.vibetoon.desktop.export
 
 import com.vibetoon.desktop.NativeSmoke
+import com.vibetoon.desktop.selectionCleanupFailures
 import java.nio.file.Path
+
+/** Preserve the primary diagnostic and surface suppressed document cleanup errors. */
+internal fun exportErrorLines(error: Throwable): List<String> =
+    listOf("Export failed: ${error.message ?: error.javaClass.simpleName}") +
+        selectionCleanupFailures(error).map { "Export accompanying error: ${it.javaClass.simpleName}: ${it.message}" }
 
 /** S6 experimental headless interface: explicitly exports one original isolated PSD pixel layer. */
 internal fun exportCli(args: Array<String>): Int {
@@ -19,9 +25,10 @@ internal fun exportCli(args: Array<String>): Int {
             is ExportResult.Success -> { println("Isolated original PSD layer $layer: ${result.path} (${result.frameCount} frame); no PSD composition or preview edits"); 0 }
             is ExportResult.Failure -> { System.err.println(result.message); 2 }
         }
-    } catch (e: Exception) { System.err.println("Export failed: ${e.message ?: e.javaClass.simpleName}"); 2 }
+    } catch (e: Exception) { exportErrorLines(e).forEach(System.err::println); 2 }
     catch (e: LinkageError) {
         System.err.println("Export native library unavailable: ${e.message}. On Windows, run the packaged Check-Runtime.ps1; missing ANGLE, zlib, JAWT or other dependencies can also cause this error.")
+        selectionCleanupFailures(e).forEach { System.err.println("Export accompanying error: ${it.javaClass.simpleName}: ${it.message}") }
         2
     }
 }
