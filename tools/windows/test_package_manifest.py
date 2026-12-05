@@ -1,0 +1,55 @@
+"""Small regression tests for package-manifest validation; no third-party modules."""
+import hashlib
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+CHECKER = Path(__file__).with_name('check_package_manifest.py')
+
+
+class ManifestTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix='vibetoon manifest with spaces ')
+        self.root = Path(self.temp.name)
+        (self.root / 'licenses with spaces').mkdir()
+        self.data = self.root / 'licenses with spaces' / 'NOTICE.txt'
+        self.data.write_bytes(b'upstream notice\nsecond line\n')
+        self.digest = hashlib.sha256(self.data.read_bytes()).hexdigest()
+        self.manifest = self.root / 'SHA256SUMS.txt'
+        self.write_manifest('licenses with spaces/NOTICE.txt')
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def write_manifest(self, path):
+        self.manifest.write_text(f'{self.digest}  {path}\n', encoding='utf-8')
+
+    def check(self, success):
+        result = subprocess.run([sys.executable, str(CHECKER), str(self.root)], capture_output=True, text=True)
+        self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
+
+    def test_spaces_and_exact_bytes(self):
+        self.check(True)
+        self.data.write_bytes(b'upstream notice\r\nsecond line\r\n')
+        self.check(False)
+
+    def test_extra_and_missing(self):
+        (self.root / 'unexpected').write_bytes(b'x')
+        self.check(False)
+        (self.root / 'unexpected').unlink()
+        self.data.unlink()
+        self.check(False)
+
+    def test_traversal_and_duplicates(self):
+        self.write_manifest('../NOTICE.txt')
+        self.check(False)
+        self.write_manifest('licenses with spaces/NOTICE.txt')
+        with self.manifest.open('a', encoding='utf-8') as out:
+            out.write(f'{self.digest}  licenses with spaces/NOTICE.txt\n')
+        self.check(False)
+
+
+if __name__ == '__main__':
+    unittest.main()

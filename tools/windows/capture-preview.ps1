@@ -8,6 +8,8 @@ $ErrorActionPreference = 'Stop'
 $proc = $null
 $bitmap = $null
 $graphics = $null
+$stdout = $null
+$stderr = $null
 try {
     $Exe = (Resolve-Path -LiteralPath $Exe).Path
     $Psd = (Resolve-Path -LiteralPath $Psd).Path
@@ -32,14 +34,17 @@ public static class VibeToonCaptureWindow {
     $proc = Start-Process -FilePath $Exe -WorkingDirectory (Split-Path -Parent $Exe) -ArgumentList @("`"--psd=$Psd`"") -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
     $hwnd = [IntPtr]::Zero
     $decoded = $false
+    Write-Host "Capture environment: userInteractive=$([Environment]::UserInteractive); session=$([System.Diagnostics.Process]::GetCurrentProcess().SessionId); virtualScreen=$([System.Windows.Forms.SystemInformation]::VirtualScreen)"
     for ($i = 0; $i -lt 30; $i++) {
         Start-Sleep -Seconds 1
         if ($proc.HasExited) { throw "Preview process exited: $($proc.ExitCode)" }
         $hwnd = [VibeToonCaptureWindow]::FindWindowW($null, 'VibeToon Windows renderer preview')
-        $decoded = (Test-Path -LiteralPath $stderr) -and ((Get-Content -LiteralPath $stderr -Raw) -match 'decode layer')
+        $logs = @($stdout, $stderr) | Where-Object { Test-Path -LiteralPath $_ } | ForEach-Object { Get-Content -LiteralPath $_ -Raw }
+        $decoded = [bool]($logs -match 'VT/Native: decode layer')
         if ($hwnd -ne [IntPtr]::Zero -and $decoded) { break }
     }
-    if ($hwnd -eq [IntPtr]::Zero -or !$decoded) { throw 'Window or decoded isolated PSD preview was not observed' }
+    Write-Host "Capture observations: windowFound=$($hwnd -ne [IntPtr]::Zero); decoderMessageSeen=$decoded"
+    if ($hwnd -eq [IntPtr]::Zero -or !$decoded) { throw 'Required window and decoder evidence were not both observed within 30 seconds' }
     [uint32]$windowPid = 0
     [void][VibeToonCaptureWindow]::GetWindowThreadProcessId($hwnd, [ref]$windowPid)
     if ($windowPid -ne $proc.Id) { throw 'Preview title belongs to a different process; refusing capture' }
@@ -64,6 +69,13 @@ public static class VibeToonCaptureWindow {
     exit 0
 } catch {
     Write-Host "Screenshot unavailable: $($_.Exception.Message)"
+    # Preserve bounded application logs in the CI report, even when capture fails.
+    foreach ($path in @($stdout, $stderr)) {
+        if ($path -and (Test-Path -LiteralPath $path)) {
+            try { Get-Content -LiteralPath $path -Tail 20 | ForEach-Object { Write-Host "APP $(Split-Path -Leaf $path): $_" } }
+            catch { Write-Host "Could not read capture log: $($_.Exception.Message)" }
+        }
+    }
     exit 2
 } finally {
     if ($graphics) { $graphics.Dispose() }

@@ -99,6 +99,13 @@ jobs:
             $descriptors = & javap -s -classpath desktop/build/classes/kotlin/main com.vibetoon.nativebridge.LayerInfo
             if (!($descriptors -match '\(ILjava/lang/String;IIIIFZIILjava/lang/String;Z\)V')) { throw 'LayerInfo JNI constructor descriptor mismatch' }
             Run 'Compose triangle and renderer smoke' { .\gradlew.bat :desktop:triangleComposeSmoke :desktop:rendererComposeSmoke :desktop:psdComposeSmoke --no-daemon }
+            Run 'Package manifest regression tests' { python tools/windows/test_package_manifest.py }
+            # Exercise the capture script's deterministic failure path without requiring a desktop.
+            $captureFailure = & pwsh -NoProfile -File tools/windows/capture-preview.ps1 -Exe (Join-Path $env:RUNNER_TEMP 'missing preview.exe') -Psd 'missing.psd' -Output (Join-Path $env:RUNNER_TEMP 'unused.png') 2>&1
+            $captureFailureCode = $LASTEXITCODE
+            $captureFailure | ForEach-Object { Note "CAPTURE FAILURE TEST: $_" }
+            if ($captureFailureCode -ne 2 -or !($captureFailure -match 'Screenshot unavailable:')) { throw "Capture failure test failed: $captureFailureCode" }
+            Note 'Capture failure-path regression passed; no desktop was required'
             # Validate input paths with spaces as well as the relocated app path below.
             $packageInputs = Join-Path $env:RUNNER_TEMP 'portable package inputs'
             $nativeInput = Join-Path $packageInputs 'native release'
