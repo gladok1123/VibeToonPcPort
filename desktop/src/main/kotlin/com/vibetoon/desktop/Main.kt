@@ -132,7 +132,9 @@ fun main(args: Array<String>) {
     }
     Window(onCloseRequest = ::exitApplication, title = if (triangle) "ANGLE triangle S1 preview" else "VibeToon Windows renderer preview", state = state) {
         var tool by remember { mutableStateOf(StrokeTool.BRUSH) }
-        var layerPanel by remember(preview) { mutableStateOf(LayerPanelState()) }
+        var layerPanel by remember(preview) { mutableStateOf(
+            if (preview == null) LayerPanelState(error = "Native startup failed", unavailable = true) else LayerPanelState()
+        ) }
         DisposableEffect(preview) {
             // Compose Desktop window callbacks and Swing listeners use the AWT event thread.
             preview?.onLayersChanged = { layerPanel = it }

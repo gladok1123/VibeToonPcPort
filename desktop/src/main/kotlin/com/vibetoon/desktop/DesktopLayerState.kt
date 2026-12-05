@@ -15,6 +15,7 @@ internal class DesktopLayerState {
     var error: Error? = null
         private set
 
+    val isOpen: Boolean get() = controller.selection is ProjectSelection.Open
     val layers: List<LayerInfo> get() = records
     val selectedIndex: Int?
         get() {

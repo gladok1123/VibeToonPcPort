@@ -2,6 +2,7 @@ package com.vibetoon.desktop
 
 import com.vibetoon.nativebridge.LayerInfo
 import java.util.Collections
+import kotlin.math.roundToInt
 
 internal fun isPreviewable(layer: LayerInfo): Boolean = layer.kindCode == 0 && layer.width > 0 && layer.height > 0
 
@@ -22,10 +23,47 @@ internal fun matchesPhysicalLayerSnapshot(expected: List<LayerInfo>, count: Int,
     count == expected.size && (0 until count).all { read(it) == expected[it] }
 
 /** Immutable copy passed from the GL worker to the EDT / Compose. No PSD handle or persistence. */
-internal data class LayerPanelState(val layers: List<LayerInfo> = emptyList(), val selectedIndex: Int? = null, val error: String? = null, val selecting: Boolean = false) {
+internal data class LayerPanelState(
+    val layers: List<LayerInfo> = emptyList(),
+    val selectedIndex: Int? = null,
+    val error: String? = null,
+    val selecting: Boolean = false,
+    val loaded: Boolean = false,
+    val unavailable: Boolean = false,
+) {
     companion object {
-        fun from(state: DesktopLayerState, error: String? = null) = LayerPanelState(Collections.unmodifiableList(ArrayList(state.layers)), state.selectedIndex, error)
+        fun from(state: DesktopLayerState, error: String? = null, unavailable: Boolean = false) =
+            LayerPanelState(Collections.unmodifiableList(ArrayList(state.layers)), state.selectedIndex, error,
+                loaded = state.isOpen, unavailable = unavailable)
     }
+}
+
+internal enum class LayerPanelMessage { NO_PSD, LOADING, EMPTY, NO_PREVIEWABLE, INVALID_SELECTION, UNAVAILABLE, READY }
+
+/** Distinguish empty/error states from loading; an invalid selection never indexes the list. */
+internal fun layerPanelMessage(hasPsd: Boolean, panel: LayerPanelState): LayerPanelMessage = when {
+    !hasPsd -> LayerPanelMessage.NO_PSD
+    !panel.loaded && panel.unavailable -> LayerPanelMessage.UNAVAILABLE
+    !panel.loaded -> LayerPanelMessage.LOADING
+    panel.layers.isEmpty() -> LayerPanelMessage.EMPTY
+    panel.layers.none(::isPreviewable) -> LayerPanelMessage.NO_PREVIEWABLE
+    panel.selectedIndex != null && panel.selectedIndex !in panel.layers.indices -> LayerPanelMessage.INVALID_SELECTION
+    panel.unavailable -> LayerPanelMessage.UNAVAILABLE
+    else -> LayerPanelMessage.READY
+}
+
+/** Labels describe source metadata, not actual composite alpha or preview geometry. */
+internal fun selectedLayerMetadata(panel: LayerPanelState): List<String> {
+    val index = panel.selectedIndex ?: return emptyList()
+    val layer = panel.layers.getOrNull(index) ?: return emptyList()
+    return listOf(
+        "PSD record $index · ${if (layer.isVisible) "visible" else "hidden"}",
+        "PSD bounds: ${layer.x}, ${layer.y} · ${layer.width} × ${layer.height}",
+        "Layer opacity: ${(layer.opacity * 100).roundToInt()}% · blend: ${layer.blendMode}",
+        "Transparency channel: ${if (layer.hasAlphaChannel) "present" else "absent"}",
+        "Clipped: ${if (layer.isClipped) "yes" else "no"} · parent ID: ${layer.parentId}",
+        "Metadata only · not composited",
+    )
 }
 
 /** Bindings are resource paths, not drawn icons. All actions except layer selection are placeholders. */

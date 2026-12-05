@@ -258,7 +258,8 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
                 publishLayers(LayerPanelState.from(layerState))
                 SwingUtilities.invokeLater { if (!closed) invalidateFrame() }
             } catch (e: Exception) {
-                if (!recoverAfterLoss(e)) publishLayers(LayerPanelState.from(layerState, "${e.javaClass.simpleName}: ${e.message}"))
+                if (!recoverAfterLoss(e)) publishLayers(LayerPanelState.from(layerState, "${e.javaClass.simpleName}: ${e.message}",
+                    unavailable = e is IllegalStateException && e.message?.startsWith("EGL_CONTEXT_LOST:") == true))
             }
         }
     }
@@ -362,6 +363,7 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
                     SwingUtilities.invokeLater { if (!closed) { busy = false; invalidateFrame() } }
                     return@execute
                 }
+                if (psdPath != null) publishLayers(LayerPanelState.from(layerState, "${e.javaClass.simpleName}: ${e.message}", unavailable = true))
                 SwingUtilities.invokeLater {
                     if (!closed) {
                         busy = false; failed = true; timer.stop()

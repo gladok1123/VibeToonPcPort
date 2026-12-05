@@ -61,6 +61,43 @@ class EditorPanelStateTest {
         assertEquals(listOf(1, 2), panel.layers.map { it.id })
     }
 
+    @Test fun emptyInvalidAndFailedPanelStatesAreNotReportedAsLoading() {
+        val state = DesktopLayerState()
+        assertEquals(LayerPanelMessage.NO_PSD, layerPanelMessage(false, LayerPanelState()))
+        assertEquals(LayerPanelMessage.LOADING, layerPanelMessage(true, LayerPanelState()))
+        assertEquals(LayerPanelMessage.UNAVAILABLE, layerPanelMessage(true, LayerPanelState(unavailable = true)))
+        assertTrue(state.open("p", emptyList()))
+        val empty = LayerPanelState.from(state, "No preview", unavailable = true)
+        assertTrue(empty.loaded)
+        assertEquals(LayerPanelMessage.EMPTY, layerPanelMessage(true, empty))
+        assertNull(adjacentPreviewableIndex(empty.layers, empty.selectedIndex, 1))
+        assertTrue(state.open("p", listOf(layer(2, kind = 1))))
+        assertEquals(LayerPanelMessage.NO_PREVIEWABLE, layerPanelMessage(true, LayerPanelState.from(state)))
+        assertTrue(state.open("p", listOf(layer(3))))
+        val ready = LayerPanelState.from(state)
+        assertEquals(LayerPanelMessage.READY, layerPanelMessage(true, ready))
+        assertEquals(LayerPanelMessage.INVALID_SELECTION, layerPanelMessage(true, ready.copy(selectedIndex = 10)))
+        assertTrue(selectedLayerMetadata(ready.copy(selectedIndex = -1)).isEmpty())
+        assertEquals(LayerPanelMessage.UNAVAILABLE, layerPanelMessage(true, ready.copy(unavailable = true)))
+        state.close(); assertFalse(LayerPanelState.from(state).loaded)
+    }
+
+    @Test fun metadataLabelsDistinguishOpacityFromChannelAndUsePhysicalIndex() {
+        val info = layer(70, visible = false).copy(x = -17, y = 29, width = 12, height = 4,
+            opacity = 0.5f, hasAlphaChannel = false, isClipped = true, parentId = 8)
+        val panel = LayerPanelState(layers = listOf(layer(5), info), selectedIndex = 1, loaded = true)
+        val lines = selectedLayerMetadata(panel)
+        assertEquals("PSD record 1 · hidden", lines[0])
+        assertEquals("PSD bounds: -17, 29 · 12 × 4", lines[1])
+        assertEquals("Layer opacity: 50% · blend: norm", lines[2])
+        assertEquals("Transparency channel: absent", lines[3])
+        assertEquals("Clipped: yes · parent ID: 8", lines[4])
+        assertTrue(lines.last().contains("not composited"))
+        val present = panel.copy(layers = listOf(layer(5), info.copy(hasAlphaChannel = true)))
+        assertEquals("Transparency channel: present", selectedLayerMetadata(present)[3])
+        assertTrue(selectedLayerMetadata(panel.copy(selectedIndex = null)).isEmpty())
+    }
+
     @Test fun everyPanelIconIsPinnedAndAvailable() {
         val paths = listOf(EditorIcons.BRUSH, EditorIcons.ERASER, EditorIcons.SAVE, EditorIcons.UNDO,
             EditorIcons.REDO, EditorIcons.LAYERS, EditorIcons.VISIBLE, EditorIcons.HIDDEN, EditorIcons.PLAY, EditorIcons.PAUSE)

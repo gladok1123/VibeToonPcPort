@@ -54,28 +54,28 @@ internal fun LayerPanel(panel: LayerPanelState, hasPsd: Boolean, onSelect: (Int)
         Column(Modifier.width(195.dp).fillMaxHeight().padding(6.dp)) {
             Row { TablerIcon(EditorIcons.LAYERS); Spacer(Modifier.width(5.dp)); Text("Layers · isolated") }
             Text("Visibility shown, not editable")
-            if (!hasPsd) Text("Open with --psd=<path>")
-            else if (panel.layers.isEmpty()) Text("Loading layers…")
+            when (layerPanelMessage(hasPsd, panel)) {
+                LayerPanelMessage.NO_PSD -> Text("Open with --psd=<path>")
+                LayerPanelMessage.LOADING -> Text("Loading layers…")
+                LayerPanelMessage.EMPTY -> Text("No PSD layer records")
+                LayerPanelMessage.NO_PREVIEWABLE -> Text("No previewable pixel layers")
+                LayerPanelMessage.INVALID_SELECTION -> Text("Invalid selection; choose a layer")
+                LayerPanelMessage.UNAVAILABLE -> Text("Layer preview unavailable")
+                LayerPanelMessage.READY -> Unit
+            }
             if (panel.selecting) Text("Loading selection…")
-            panel.error?.let { Text("Selection error: $it", color = MaterialTheme.colors.error) }
+            panel.error?.let { Text("Layer error: $it", color = MaterialTheme.colors.error) }
             val previous = adjacentPreviewableIndex(panel.layers, panel.selectedIndex, -1)
             val next = adjacentPreviewableIndex(panel.layers, panel.selectedIndex, 1)
             Row {
-                Button(onClick = { previous?.let(onSelect) }, enabled = previous != null && !panel.selecting) { Text("Previous") }
-                Button(onClick = { next?.let(onSelect) }, enabled = next != null && !panel.selecting) { Text("Next") }
+                Button(onClick = { previous?.let(onSelect) }, enabled = hasPsd && !panel.unavailable && previous != null && !panel.selecting) { Text("Previous") }
+                Button(onClick = { next?.let(onSelect) }, enabled = hasPsd && !panel.unavailable && next != null && !panel.selecting) { Text("Next") }
             }
-            panel.selectedIndex?.let { index -> panel.layers.getOrNull(index)?.let { layer ->
-                Text("PSD record $index · ${if (layer.isVisible) "visible" else "hidden"}")
-                Text("Bounds: ${layer.x}, ${layer.y} · ${layer.width} × ${layer.height}")
-                Text("Opacity: ${(layer.opacity * 100).toInt()}% · blend: ${layer.blendMode}")
-                Text("Transparency channel: ${if (layer.hasAlphaChannel) "present" else "absent"}")
-                Text("Clipped: ${if (layer.isClipped) "yes" else "no"} · parent ID: ${layer.parentId}")
-                Text("Metadata only · not composited")
-            } }
+            selectedLayerMetadata(panel).forEach { Text(it) }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 panel.layers.forEachIndexed { index, layer ->
                     val selected = panel.selectedIndex == index
-                    val enabled = isPreviewable(layer) && !panel.selecting
+                    val enabled = hasPsd && !panel.unavailable && isPreviewable(layer) && !panel.selecting
                     val background = if (selected) MaterialTheme.colors.primary else MaterialTheme.colors.surface
                     val foreground = if (selected) MaterialTheme.colors.onPrimary else MaterialTheme.colors.onSurface
                     Row(Modifier.fillMaxWidth().background(background).clickable(enabled = enabled) { onSelect(index) }.padding(4.dp)) {
