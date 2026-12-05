@@ -184,8 +184,12 @@ jobs:
           $exe = Join-Path $env:RUNNER_TEMP 'portable image with spaces/VibeToonPreview.exe'
           $psd = Join-Path $env:RUNNER_TEMP 'portable export smoke/source layer.psd'
           $image = Join-Path $env:RUNNER_TEMP 'vibetoon-prototype-screenshot.png'
-          & pwsh -NoProfile -File tools/windows/capture-preview.ps1 -Exe $exe -Psd $psd -Output $image
-          if ($LASTEXITCODE -ne 0) { Write-Warning 'CI desktop screenshot unavailable; manual Windows capture remains open.' }
+          $captureOutput = & pwsh -NoProfile -File tools/windows/capture-preview.ps1 -Exe $exe -Psd $psd -Output $image 2>&1
+          $captureCode = $LASTEXITCODE
+          $log = Join-Path $env:RUNNER_TEMP 'sprint1-result.txt'
+          $captureOutput | ForEach-Object { Write-Host "$_"; Add-Content -Path $log -Value "SCREENSHOT: $_" -Encoding utf8 }
+          Add-Content -Path $log -Value "SCREENSHOT EXIT: $captureCode" -Encoding utf8
+          if ($captureCode -ne 0) { Write-Warning 'CI desktop screenshot unavailable; manual Windows capture remains open.' }
           $global:LASTEXITCODE = 0 # Screenshot is best effort; it must not mask export/build results.
       - uses: actions/upload-artifact@v4
         if: steps.build.outcome == 'success'
