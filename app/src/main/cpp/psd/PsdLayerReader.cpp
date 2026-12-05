@@ -16,6 +16,8 @@
 #include "Psd/PsdLayerMaskSection.h"
 #include "Psd/PsdParseLayerMaskSection.h"
 #include "Psd/PsdLayer.h"
+#include "Psd/PsdChannel.h"
+#include "Psd/PsdChannelType.h"
 #include "Psd/PsdLayerType.h"
 #include "Psd/PsdColorMode.h"
 
@@ -150,6 +152,12 @@ ReadResult readPsdLayers(const std::string& path) {
         rec.blend[3] = static_cast<char>(l.blendModeKey & 0xFF);
         rec.blend[4] = 0;
         rec.clipped = l.clipping != 0;
+        for (unsigned j = 0; j < l.channelCount; ++j) {
+            if (l.channels[j].type == psd::channelType::TRANSPARENCY_MASK) {
+                rec.hasAlphaChannel = true;
+                break;
+            }
+        }
         if (l.layerMask) LOGW("layer %u has a layer mask (ignored at stage 1)", i);
         r.layers.push_back(std::move(rec));
     }

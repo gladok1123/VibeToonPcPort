@@ -1,7 +1,7 @@
 package com.vibetoon.nativebridge
 
 /** Desktop DTO matching the PSD JNI constructor; no Android annotations or JNI bridge yet. */
-data class LayerInfo(
+data class LayerInfo @JvmOverloads constructor(
     val id: Int,
     val name: String,
     val x: Int,
@@ -14,4 +14,6 @@ data class LayerInfo(
     val parentId: Int,
     val blendMode: String,
     val isClipped: Boolean,
+    /** PSD channel -1 is present; says nothing about its pixel values or masks. */
+    val hasAlphaChannel: Boolean = false,
 )

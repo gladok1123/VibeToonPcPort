@@ -22,6 +22,18 @@ class DesktopLayerStateTest {
         assertTrue(state.selectPhysicalIndex(null)); assertNull(state.selectedLayer)
     }
 
+    @Test fun selectionPreservesPhysicalOrderAndMetadata() {
+        val state = DesktopLayerState()
+        val hidden = layer(12, "hidden").copy(x = -3, y = 5, opacity = 0.5f, isVisible = false,
+            blendMode = "mul ", isClipped = true, hasAlphaChannel = true)
+        val opaque = layer(8, "opaque").copy(hasAlphaChannel = false)
+        assertTrue(state.open("p", listOf(hidden, opaque)))
+        assertEquals(listOf(12, 8), state.layers.map { it.id })
+        assertTrue(state.selectPhysicalIndex(1)); assertEquals(opaque, state.selectedLayer)
+        assertTrue(state.selectPhysicalIndex(0)); assertEquals(hidden, state.selectedLayer)
+        assertEquals(listOf(hidden, opaque), state.layers)
+    }
+
     @Test fun failuresKeepSnapshotAndCloseClearsIt() {
         val state = DesktopLayerState()
         assertFalse(state.selectPhysicalIndex(0)); assertEquals(DesktopLayerState.Error.NO_OPEN_PROJECT, state.error)

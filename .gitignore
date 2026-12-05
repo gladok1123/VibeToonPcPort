@@ -18,3 +18,6 @@ __pycache__/
 /fixtures/psd/stress-60.reference.json
 
 /fixtures/psd/stress-60.hashes.txt
+
+# Generated alpha-channel metadata test fixture
+/fixtures/psd/alpha-metadata.psd

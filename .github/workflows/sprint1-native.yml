@@ -76,6 +76,8 @@ jobs:
             Run 'validate stress reference' { python tools/fixtures/check_stress_reference.py }
             Run 'PSD fixture dimensions and layer count' { & out/native/Release/PsdFixtureTest.exe fixtures/psd/test.psd }
             Run 'PSD independent metadata comparison' { python tools/psd/run_compare.py out/native/Release/psd_dump.exe fixtures/psd/test.psd docs/windows/fixtures/test-psd-layers.reference.json }
+            Run 'generate alpha metadata fixture' { python tools/fixtures/generate_alpha_metadata_psd.py }
+            Run 'PSD alpha present and absent comparison' { python tools/psd/run_compare.py out/native/Release/psd_dump.exe fixtures/psd/alpha-metadata.psd out/alpha-metadata-reference.json }
             $bin = Join-Path $installed 'x64-windows/bin'
             Copy-Item (Join-Path $bin '*.dll') 'out/native/Release/'
             $env:PATH = "$env:GITHUB_WORKSPACE/out/native/Release;$env:PATH"
@@ -84,7 +86,7 @@ jobs:
             Run 'DirectBuffer JNI smoke' { java -cp out/jni-test com.vibetoon.desktop.RenderDirectSmoke "$env:GITHUB_WORKSPACE/out/native/Release" }
             Run 'compile PSD JNI smoke' { javac -encoding UTF-8 -d out/jni-test desktop/jni-smoke/java/com/vibetoon/nativebridge/LayerInfo.java desktop/jni-smoke/java/com/vibetoon/nativebridge/PsdNative.java desktop/jni-smoke/java/com/vibetoon/desktop/PsdJniSmoke.java }
             $stressHash = (Get-Content docs/windows/fixtures/stress-60.reference.json -Raw -Encoding utf8 | ConvertFrom-Json).rgba_premultiplied_sha256
-            Run 'PSD JNI stress smoke' { java -cp out/jni-test com.vibetoon.desktop.PsdJniSmoke "$env:GITHUB_WORKSPACE/out/native/Release" fixtures/psd/test.psd fixtures/psd/stress-60.psd $stressHash fixtures/psd/stress-60.hashes.txt }
+            Run 'PSD JNI stress smoke' { java -cp out/jni-test com.vibetoon.desktop.PsdJniSmoke "$env:GITHUB_WORKSPACE/out/native/Release" fixtures/psd/test.psd fixtures/psd/stress-60.psd $stressHash fixtures/psd/stress-60.hashes.txt fixtures/psd/alpha-metadata.psd }
             Run 'compile PSD host smoke' { javac -encoding UTF-8 -cp out/jni-test -d out/jni-test desktop/jni-smoke/java/com/vibetoon/desktop/PsdHostSmoke.java }
             Run 'PSD host drawFrame smoke' { java -cp out/jni-test com.vibetoon.desktop.PsdHostSmoke "$env:GITHUB_WORKSPACE/out/native/Release" fixtures/psd/stress-60.psd }
             Run 'compile synthetic pen host smoke' { javac -cp out/jni-test -d out/jni-test desktop/jni-smoke/java/com/vibetoon/desktop/PenHostSmoke.java }
@@ -97,7 +99,7 @@ jobs:
             Run 'Desktop JVM tests' { .\gradlew.bat :desktop:test --no-daemon }
             Run 'LayerInfo JVM descriptor' { javap -s -classpath desktop/build/classes/kotlin/main com.vibetoon.nativebridge.LayerInfo }
             $descriptors = & javap -s -classpath desktop/build/classes/kotlin/main com.vibetoon.nativebridge.LayerInfo
-            if (!($descriptors -match '\(ILjava/lang/String;IIIIFZIILjava/lang/String;Z\)V')) { throw 'LayerInfo JNI constructor descriptor mismatch' }
+            if (!($descriptors -match '\(ILjava/lang/String;IIIIFZIILjava/lang/String;ZZ\)V') -or !($descriptors -match '\(ILjava/lang/String;IIIIFZIILjava/lang/String;Z\)V')) { throw 'LayerInfo JNI or compatibility constructor descriptor mismatch' }
             Run 'Compose triangle and renderer smoke' { .\gradlew.bat :desktop:triangleComposeSmoke :desktop:rendererComposeSmoke :desktop:psdComposeSmoke --no-daemon }
             Run 'Package manifest regression tests' { python tools/windows/test_package_manifest.py }
             # Exercise the capture script's deterministic failure path without requiring a desktop.

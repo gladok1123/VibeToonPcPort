@@ -36,7 +36,7 @@ int main(int argc, char** argv) {
         if (i) std::putchar(',');
         std::printf("{\"index\":%d,\"name\":", l.id); quoted(utf8(l.name));
         std::printf(",\"bbox\":[%d,%d,%d,%d],\"visible\":%s,\"opacity\":%d,\"blend_mode\":", l.x, l.y, l.x+l.width, l.y+l.height, l.visible ? "true" : "false", static_cast<int>(l.opacity*255.f+0.5f));
-        quoted(l.blend); std::printf(",\"kind\":%d,\"parent_id\":%d}", l.kind, l.parentId);
+        quoted(l.blend); std::printf(",\"kind\":%d,\"parent_id\":%d,\"has_alpha\":%s}", l.kind, l.parentId, l.hasAlphaChannel ? "true" : "false");
     }
     std::puts("]}");
 }

@@ -58,11 +58,11 @@ extern "C" JNIEXPORT jobject JNICALL Java_com_vibetoon_nativebridge_PsdNative_na
     if (index < 0 || static_cast<size_t>(index) >= d->meta.layers.size()) { error(e,"java/lang/IndexOutOfBoundsException","PSD layer index"); return nullptr; }
     const auto& l = d->meta.layers[index];
     jclass c = e->FindClass("com/vibetoon/nativebridge/LayerInfo"); if (!c) return nullptr;
-    jmethodID ctor = e->GetMethodID(c,"<init>","(ILjava/lang/String;IIIIFZIILjava/lang/String;Z)V");
+    jmethodID ctor = e->GetMethodID(c,"<init>","(ILjava/lang/String;IIIIFZIILjava/lang/String;ZZ)V");
     if (!ctor) { e->DeleteLocalRef(c); return nullptr; }
     jstring name = e->NewString(reinterpret_cast<const jchar*>(l.name.data()), static_cast<jsize>(l.name.size()));
     jstring blend = e->NewStringUTF(l.blend); jobject obj = nullptr;
-    if (name && blend) obj = e->NewObject(c,ctor,l.id,name,l.x,l.y,l.width,l.height,l.opacity,l.visible ? JNI_TRUE : JNI_FALSE,l.kind,l.parentId,blend,l.clipped ? JNI_TRUE : JNI_FALSE);
+    if (name && blend) obj = e->NewObject(c,ctor,l.id,name,l.x,l.y,l.width,l.height,l.opacity,l.visible ? JNI_TRUE : JNI_FALSE,l.kind,l.parentId,blend,l.clipped ? JNI_TRUE : JNI_FALSE,l.hasAlphaChannel ? JNI_TRUE : JNI_FALSE);
     if (name) e->DeleteLocalRef(name); if (blend) e->DeleteLocalRef(blend); e->DeleteLocalRef(c); return obj;
 }
 // RGBA8 premultiplied/top-down, dimensions are derived from LayerInfo; offset 0 of direct slice.

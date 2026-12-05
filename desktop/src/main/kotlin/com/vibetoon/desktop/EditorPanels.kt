@@ -58,6 +58,13 @@ internal fun LayerPanel(panel: LayerPanelState, hasPsd: Boolean, onSelect: (Int)
             else if (panel.layers.isEmpty()) Text("Loading layers…")
             if (panel.selecting) Text("Loading selection…")
             panel.error?.let { Text("Selection error: $it", color = MaterialTheme.colors.error) }
+            panel.selectedIndex?.let { index -> panel.layers.getOrNull(index)?.let { layer ->
+                Text("PSD record $index · ${if (layer.isVisible) "visible" else "hidden"}")
+                Text("Bounds: ${layer.x}, ${layer.y} · ${layer.width} × ${layer.height}")
+                Text("Opacity: ${(layer.opacity * 100).toInt()}% · blend: ${layer.blendMode}")
+                Text("Transparency channel: ${if (layer.hasAlphaChannel) "present" else "absent"}")
+                Text("Metadata only · not composited")
+            } }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 panel.layers.forEachIndexed { index, layer ->
                     val selected = panel.selectedIndex == index

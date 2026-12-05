@@ -20,6 +20,19 @@ public final class PsdJniSmoke {
         long original = psd.nativeOpen(new File(args[1]).getAbsolutePath());
         try { check(psd.nativeGetLayerCount(original) == 72, "test.psd count"); check(psd.nativeGetLayerInfo(original, 0) != null, "test.psd info"); }
         finally { psd.nativeClose(original); }
+        long alphaFixture = psd.nativeOpen(new File(args[5]).getAbsolutePath());
+        try {
+            check(psd.nativeGetLayerCount(alphaFixture) == 3, "alpha fixture count");
+            int matched = 0;
+            for (int i = 0; i < 3; i++) {
+                LayerInfo info = psd.nativeGetLayerInfo(alphaFixture, i);
+                if (info.name.equals("no-alpha")) { check(!info.hasAlphaChannel, "absent alpha channel"); matched++; }
+                else if (info.name.equals("opaque-alpha") || info.name.equals("partial-alpha")) {
+                    check(info.hasAlphaChannel, "present alpha channel"); matched++;
+                }
+            }
+            check(matched == 3, "alpha fixture records");
+        } finally { psd.nativeClose(alphaFixture); }
         Path dir = Files.createTempDirectory("vibetoon-\u0422\u0435\u0441\u0442-\uD83C\uDFA8");
         Path copy = dir.resolve("\u0421\u043B\u043E\u0439-\uD83C\uDFA8.psd");
         Files.copy(Path.of(args[2]), copy);

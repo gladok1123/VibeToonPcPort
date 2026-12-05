@@ -20,7 +20,7 @@ def main():
     for idx in sorted(expected.keys() | observed.keys()):
         if idx not in expected or idx not in observed:
             diffs.append((idx, "record", expected.get(idx), observed.get(idx))); continue
-        for field in ("name", "bbox", "visible", "opacity", "blend_mode"):
+        for field in ("name", "bbox", "visible", "opacity", "blend_mode", "has_alpha"):
             a, b = expected[idx][field], observed[idx][field]
             if field == "name": a, b = unicodedata.normalize("NFC", a), unicodedata.normalize("NFC", b)
             if a != b: diffs.append((idx, field, a, b))

@@ -16,6 +16,8 @@ struct LayerRecord {
     int parentId = -1;
     char blend[5] = {0};        // 4 символа ключа, напр. "norm"
     bool clipped = false;
+    // Presence of PSD channel -1; not a pixel alpha range, mask, or composited opacity.
+    bool hasAlphaChannel = false;
 };
 
 struct ReadResult {
