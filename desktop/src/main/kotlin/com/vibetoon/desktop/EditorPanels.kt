@@ -58,11 +58,18 @@ internal fun LayerPanel(panel: LayerPanelState, hasPsd: Boolean, onSelect: (Int)
             else if (panel.layers.isEmpty()) Text("Loading layers…")
             if (panel.selecting) Text("Loading selection…")
             panel.error?.let { Text("Selection error: $it", color = MaterialTheme.colors.error) }
+            val previous = adjacentPreviewableIndex(panel.layers, panel.selectedIndex, -1)
+            val next = adjacentPreviewableIndex(panel.layers, panel.selectedIndex, 1)
+            Row {
+                Button(onClick = { previous?.let(onSelect) }, enabled = previous != null && !panel.selecting) { Text("Previous") }
+                Button(onClick = { next?.let(onSelect) }, enabled = next != null && !panel.selecting) { Text("Next") }
+            }
             panel.selectedIndex?.let { index -> panel.layers.getOrNull(index)?.let { layer ->
                 Text("PSD record $index · ${if (layer.isVisible) "visible" else "hidden"}")
                 Text("Bounds: ${layer.x}, ${layer.y} · ${layer.width} × ${layer.height}")
                 Text("Opacity: ${(layer.opacity * 100).toInt()}% · blend: ${layer.blendMode}")
                 Text("Transparency channel: ${if (layer.hasAlphaChannel) "present" else "absent"}")
+                Text("Clipped: ${if (layer.isClipped) "yes" else "no"} · parent ID: ${layer.parentId}")
                 Text("Metadata only · not composited")
             } }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
