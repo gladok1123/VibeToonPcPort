@@ -2,6 +2,9 @@ package com.vibetoon.desktop.export
 
 import com.vibetoon.nativebridge.LayerInfo
 import java.nio.ByteBuffer
+import java.io.ByteArrayOutputStream
+import java.io.PrintStream
+import java.nio.charset.StandardCharsets
 import java.nio.file.Path
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -79,6 +82,81 @@ class IsolatedPsdLifetimeTest {
         val lines = exportErrorLines(error)
         assertEquals("Export failed: decode failed", lines.first())
         assertTrue(lines.any { it.contains("close failed") })
+    }
+
+    @Test fun cliReportsSimulatedCloseFailuresAndNeverCallsExporter() {
+        for (primary in listOf(null, IllegalStateException("decode\nfailed"), NoSuppressionException("decode failed"))) {
+            val fake = FakeReader().apply { decodeError = primary; closeError = IllegalStateException("close\u2028failed") }
+            var exportCalls = 0; var loadCalls = 0
+            val deps = ExportCliDependencies(
+                loadNative = { loadCalls++ },
+                readFrame = { path, index -> isolatedPsdFrame(path, index, fake) },
+                export = { _, _, _, _ -> exportCalls++; error("export must not run") },
+            )
+            val stdout = ByteArrayOutputStream(); val stderr = ByteArrayOutputStream()
+            val status = exportCli(arrayOf("--export-isolated=png", "--psd=path with spaces/in.psd", "--layer=first", "--out=path with spaces/out.png"),
+                deps, PrintStream(stdout, true, StandardCharsets.UTF_8), PrintStream(stderr, true, StandardCharsets.UTF_8))
+            val lines = stderr.toString(StandardCharsets.UTF_8).lines().filter { it.isNotEmpty() }
+            assertEquals(2, status); assertEquals(1, loadCalls); assertEquals(1, fake.closes)
+            assertEquals(0, exportCalls); assertEquals("", stdout.toString(StandardCharsets.UTF_8))
+            if (primary == null) {
+                assertEquals(listOf("Export failed: close?failed"), lines)
+            } else {
+                assertEquals("Export failed: ${if (primary is NoSuppressionException) "decode failed" else "decode\\nfailed"}", lines[0])
+                assertEquals("Export accompanying error: IllegalStateException: close?failed", lines[1])
+                assertEquals(2, lines.size)
+            }
+        }
+    }
+
+    @Test fun cliSanitizesExporterFailureAfterSuccessfulRead() {
+        var calls = 0
+        val fake = FakeReader()
+        val deps = ExportCliDependencies(loadNative = {}, readFrame = { path, index -> isolatedPsdFrame(path, index, fake) },
+            export = { frames, fps, format, _ ->
+                calls++; assertEquals(1, frames.size); assertEquals(10, fps); assertEquals(ExportFormat.PNG, format)
+                ExportResult.Failure("Export failed: unsafe\n\u202E" + "x".repeat(300))
+            })
+        val stdout = ByteArrayOutputStream(); val stderr = ByteArrayOutputStream()
+        val status = exportCli(arrayOf("--export-isolated=png", "--psd=in.psd", "--layer=first", "--out=out.png"),
+            deps, PrintStream(stdout, true, StandardCharsets.UTF_8), PrintStream(stderr, true, StandardCharsets.UTF_8))
+        val line = stderr.toString(StandardCharsets.UTF_8).trimEnd('\r', '\n')
+        assertEquals(2, status); assertEquals(1, calls); assertEquals(1, fake.closes)
+        assertEquals("", stdout.toString(StandardCharsets.UTF_8))
+        assertTrue(line.startsWith("Export failed: unsafe\\n?")); assertTrue(line.endsWith("…"))
+        assertEquals(241, line.length); assertFalse(line.contains('\n'))
+    }
+
+    @Test fun cliSuccessRequiresClosedFrameAndSuccessfulExporter() {
+        val fake = FakeReader(); val stdout = ByteArrayOutputStream(); val stderr = ByteArrayOutputStream()
+        var calls = 0
+        val deps = ExportCliDependencies(loadNative = {}, readFrame = { path, index -> isolatedPsdFrame(path, index, fake) },
+            export = { frames, fps, format, path ->
+                calls++; assertEquals(1, fake.closes); assertEquals(1, frames.size)
+                assertEquals(10, fps); assertEquals(ExportFormat.PNG, format)
+                ExportResult.Success(path, frames.size)
+            })
+        val status = exportCli(arrayOf("--export-isolated=png", "--psd=in.psd", "--layer=first", "--out=out.png"),
+            deps, PrintStream(stdout, true, StandardCharsets.UTF_8), PrintStream(stderr, true, StandardCharsets.UTF_8))
+        assertEquals(0, status); assertEquals(1, calls); assertEquals("", stderr.toString(StandardCharsets.UTF_8))
+        assertTrue(stdout.toString(StandardCharsets.UTF_8).contains("no PSD composition or preview edits"))
+    }
+
+    @Test fun cliHandlesSimulatedLinkageErrorWithAccompanyingCleanup() {
+        val fake = FakeReader().apply {
+            decodeError = UnsatisfiedLinkError("decode\nlink")
+            closeError = IllegalStateException("close\u2028failed")
+        }
+        var calls = 0; val stdout = ByteArrayOutputStream(); val stderr = ByteArrayOutputStream()
+        val deps = ExportCliDependencies(loadNative = {}, readFrame = { path, index -> isolatedPsdFrame(path, index, fake) },
+            export = { _, _, _, _ -> calls++; error("must not export") })
+        val status = exportCli(arrayOf("--export-isolated=png", "--psd=in.psd", "--layer=first", "--out=out.png"),
+            deps, PrintStream(stdout, true, StandardCharsets.UTF_8), PrintStream(stderr, true, StandardCharsets.UTF_8))
+        val lines = stderr.toString(StandardCharsets.UTF_8).lines().filter { it.isNotEmpty() }
+        assertEquals(2, status); assertEquals(0, calls); assertEquals(1, fake.closes)
+        assertEquals("", stdout.toString(StandardCharsets.UTF_8)); assertEquals(2, lines.size)
+        assertTrue(lines[0].contains("decode\\nlink")); assertTrue(lines[0].contains("Check-Runtime.ps1"))
+        assertEquals("Export accompanying error: IllegalStateException: close?failed", lines[1])
     }
 
     @Test fun closeFailureAfterDecodePreventsReturningAFrame() {
