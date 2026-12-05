@@ -24,7 +24,7 @@ internal fun exportCli(args: Array<String>): Int {
         NativeSmoke.load()
         when (val result = FrameExporter.export(listOf(isolatedPsdFrame(source, index)), 10, format, output)) {
             is ExportResult.Success -> { println("Isolated original PSD layer $layer: ${result.path} (${result.frameCount} frame); no PSD composition or preview edits"); 0 }
-            is ExportResult.Failure -> { System.err.println(result.message); 2 }
+            is ExportResult.Failure -> { System.err.println(diagnosticText(result.message)); 2 }
         }
     } catch (e: Exception) { exportErrorLines(e).forEach(System.err::println); 2 }
     catch (e: LinkageError) {

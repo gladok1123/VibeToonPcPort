@@ -15,6 +15,18 @@ class PsdDiagnosticsTest {
         assertFalse(long.contains('\n'))
     }
 
+    @Test fun unicodeSeparatorsControlsAndBidiCannotForgeLines() {
+        assertEquals("a?b?c?d?e?f?", diagnosticText("a\u0085b\u2028c\u2029d\u202Ee\u2066f\uD800"))
+        assertEquals("missing\\n?", diagnosticText(null, "missing\n\u2028"))
+        assertEquals("файл 🖌", diagnosticText("файл 🖌"))
+    }
+
+    @Test fun truncationDoesNotSplitSupplementaryCodePointOrEscape() {
+        assertEquals("x".repeat(239) + "…", diagnosticText("x".repeat(239) + "🖌"))
+        assertEquals("x".repeat(238) + "🖌", diagnosticText("x".repeat(238) + "🖌"))
+        assertEquals("x".repeat(239) + "…", diagnosticText("x".repeat(239) + "\n"))
+    }
+
     @Test fun nestedSuppressedAndCauseCyclesAreBoundedAndDeduplicated() {
         val root = IllegalStateException("primary")
         val cause = IllegalStateException("cause")

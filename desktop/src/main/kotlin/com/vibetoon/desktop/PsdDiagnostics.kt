@@ -4,12 +4,24 @@ import java.util.IdentityHashMap
 
 /** Bounded, one-line diagnostics; does not change the underlying Throwable or recovery decision. */
 internal fun diagnosticText(value: String?, fallback: String = "unknown"): String {
-    if (value == null) return fallback
+    val text = value ?: fallback
     val out = StringBuilder()
-    for (ch in value) {
-        val encoded = when (ch) { '\n' -> "\\n"; '\r' -> "\\r"; '\t' -> "\\t"; else -> if (ch.code < 32 || ch.code == 127) "?" else ch.toString() }
+    var offset = 0
+    while (offset < text.length) {
+        val cp = Character.codePointAt(text, offset)
+        val encoded = when (cp) {
+            10 -> "\\n"
+            13 -> "\\r"
+            9 -> "\\t"
+            else -> when {
+                Character.isISOControl(cp) || Character.getType(cp) == Character.FORMAT.toInt() ||
+                    cp == 0x2028 || cp == 0x2029 || cp in 0xD800..0xDFFF -> "?"
+                else -> String(Character.toChars(cp))
+            }
+        }
         if (out.length + encoded.length > 240) { out.append("…"); return out.toString() }
         out.append(encoded)
+        offset += Character.charCount(cp)
     }
     return out.toString()
 }
