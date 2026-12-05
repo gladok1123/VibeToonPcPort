@@ -248,7 +248,7 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
     /** Serialize PSD reopen/decode/upload with drawFrame; recoverable errors keep the prior selection. */
     internal fun selectLayer(index: Int) {
         check(SwingUtilities.isEventDispatchThread())
-        if (closed || failed || recovering || psdPath == null || mouseDown || finishingStroke || latestLayerPanel.selecting || latestLayerPanel.layers.isEmpty()) return
+        if (closed || failed || recovering || psdPath == null || mouseDown || finishingStroke || latestLayerPanel.selecting || latestLayerPanel.unavailable || latestLayerPanel.layers.isEmpty()) return
         if (alreadySelectedPreviewLayer(latestLayerPanel, index)) return
         latestLayerPanel = latestLayerPanel.copy(selecting = true, error = null)
         onLayersChanged?.invoke(latestLayerPanel)
@@ -259,15 +259,27 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
                 publishLayers(LayerPanelState.from(layerState))
                 SwingUtilities.invokeLater { if (!closed) invalidateFrame() }
             } catch (e: Exception) {
-                if (!recoverAfterLoss(e)) publishLayers(LayerPanelState.from(layerState, "${e.javaClass.simpleName}: ${e.message}",
-                    unavailable = e is IllegalStateException && e.message?.startsWith("EGL_CONTEXT_LOST:") == true))
+                if (!recoverAfterLoss(e)) {
+                    val uncertain = e is SelectionUploadUncertainException || isPreviewContextLoss(e)
+                    val detail = "${e.javaClass.simpleName}: ${e.message}"
+                    val snapshot = LayerPanelState.from(layerState, detail, unavailable = uncertain)
+                    if (uncertain) {
+                        SwingUtilities.invokeLater {
+                            if (!closed) {
+                                failed = true; timer.stop(); frame = null; lastError = detail
+                                message = "Renderer error: $detail"; canvas.repaint()
+                                latestLayerPanel = snapshot; onLayersChanged?.invoke(snapshot)
+                            }
+                        }
+                    } else publishLayers(snapshot)
+                }
             }
         }
     }
 
     /** Worker only. Recovery reloads the original selected PSD layer, never pretends edits survived. */
     private fun recoverAfterLoss(e: Throwable): Boolean {
-        if (e !is IllegalStateException || e.message?.startsWith("EGL_CONTEXT_LOST:") != true) return false
+        if (!isPreviewContextLoss(e)) return false
         recovering = true
         recoveryEpoch++ // reject input that was queued for the destroyed host
         workerStrokeFailed = true
@@ -344,7 +356,7 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
                 image.setRGB(0, 0, pixelWidth, pixelHeight, data, 0, pixelWidth)
                 val elapsed = (System.nanoTime() - started) / 1_000_000.0
                 SwingUtilities.invokeLater {
-                    if (!closed) {
+                    if (!closed && !failed) {
                         busy = false
                         frame = image
                         frameSignature = signature
@@ -378,7 +390,9 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
     }
 
     private fun paintPreview(g: Graphics) {
-        frame?.let { g.drawImage(it, 0, 0, width, height, null) }
+        val image = frame
+        if (image == null) { g.color = canvas.background; g.fillRect(0, 0, width, height) }
+        else g.drawImage(image, 0, 0, width, height, null)
         if (message.isNotEmpty()) { g.color = awtColor("ForegroundNormal"); g.drawString(message, 12, 24) }
     }
 

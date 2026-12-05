@@ -16,19 +16,21 @@ internal fun loadPsdLayer(host: Long, path: String, requestedIndex: Int?, state:
 }
 
 internal fun selectPsdLayer(host: Long, path: String, index: Int, state: DesktopLayerState) {
-    val doc = PsdNative.nativeOpen(path)
-    try {
-        // Compare the full physical metadata list. This is not a pixel/file identity check.
-        val count = PsdNative.nativeGetLayerCount(doc)
-        require(index in 0 until count && count == state.layers.size) { "PSD layer list changed; reopen the preview" }
-        require(matchesPhysicalLayerSnapshot(state.layers, count) { PsdNative.nativeGetLayerInfo(doc, it) }) {
-            "PSD layer metadata changed; reopen the preview"
-        }
-        uploadLayer(host, doc, index, state)
-    } finally { PsdNative.nativeClose(doc) }
+    guardSelectionUpload { markUploadAttempt ->
+        val doc = PsdNative.nativeOpen(path)
+        try {
+            // Compare the full physical metadata list. This is not a pixel/file identity check.
+            val count = PsdNative.nativeGetLayerCount(doc)
+            require(index in 0 until count && count == state.layers.size) { "PSD layer list changed; reopen the preview" }
+            require(matchesPhysicalLayerSnapshot(state.layers, count) { PsdNative.nativeGetLayerInfo(doc, it) }) {
+                "PSD layer metadata changed; reopen the preview"
+            }
+            uploadLayer(host, doc, index, state, markUploadAttempt)
+        } finally { PsdNative.nativeClose(doc) }
+    }
 }
 
-private fun uploadLayer(host: Long, doc: Long, index: Int, state: DesktopLayerState) {
+private fun uploadLayer(host: Long, doc: Long, index: Int, state: DesktopLayerState, beforeUpload: () -> Unit = {}) {
     val info = state.layers.getOrNull(index) ?: error("Invalid PSD record index: $index")
     require(isPreviewable(info)) { "Selected PSD record is not a non-empty layer" }
     val size = info.width.toLong() * info.height.toLong() * 4
@@ -37,6 +39,7 @@ private fun uploadLayer(host: Long, doc: Long, index: Int, state: DesktopLayerSt
     val pixels = ByteBuffer.allocateDirect(size.toInt())
     check(PsdNative.nativeDecodeLayer(doc, index, pixels, stride) == stride)
     // One isolated preview texture slot; physical PSD IDs remain in DesktopLayerState.
+    beforeUpload()
     NativeSmoke.showLayer(host, 0, info.width, info.height, pixels, stride)
     check(state.selectPhysicalIndex(index)) { "Invalid PSD record index: $index" }
 }

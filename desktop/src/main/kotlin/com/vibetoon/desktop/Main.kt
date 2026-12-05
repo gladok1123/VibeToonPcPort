@@ -90,6 +90,21 @@ fun main(args: Array<String>) {
                         preview.latestLayerPanel.selectedIndex == target && !preview.latestLayerPanel.selecting) {
                         "Re-selecting current layer changed the isolated preview"
                     }
+                    val requestedInvalid = java.util.concurrent.atomic.AtomicBoolean(false)
+                    SwingUtilities.invokeLater { preview.selectLayer(-1); requestedInvalid.set(true) }
+                    attempts = 0
+                    while ((!requestedInvalid.get() || preview.latestLayerPanel.selecting || preview.latestLayerPanel.error == null) && attempts++ < 100) delay(100)
+                    check(requestedInvalid.get() && !preview.latestLayerPanel.selecting && preview.latestLayerPanel.error != null &&
+                        preview.latestLayerPanel.selectedIndex == target && !preview.latestLayerPanel.unavailable) {
+                        "Invalid selection did not retain the previously committed selection"
+                    }
+                    val beforeInvalidRedraw = preview.framesCompleted
+                    SwingUtilities.invokeLater { preview.invalidateFrame() }
+                    attempts = 0
+                    while (preview.framesCompleted <= beforeInvalidRedraw && attempts++ < 100) delay(100)
+                    check(preview.framesCompleted > beforeInvalidRedraw && preview.frameSignature == afterMouse) {
+                        "Invalid selection changed the preview after redraw"
+                    }
                     preview.onNativePointer(0, 17, 0, 1, .5f, .5f, 1f, 20f, -20f)
                     preview.onNativePointer(2, 17, 0, 1, .5f, .5f, 1f, 20f, -20f)
                     attempts = 0
