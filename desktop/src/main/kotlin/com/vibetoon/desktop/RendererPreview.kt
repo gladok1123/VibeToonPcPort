@@ -248,8 +248,8 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
     /** Serialize PSD reopen/decode/upload with drawFrame; recoverable errors keep the prior selection. */
     internal fun selectLayer(index: Int) {
         check(SwingUtilities.isEventDispatchThread())
-        if (closed || failed || recovering || psdPath == null || mouseDown || finishingStroke || latestLayerPanel.selecting || latestLayerPanel.unavailable || latestLayerPanel.layers.isEmpty()) return
-        if (alreadySelectedPreviewLayer(latestLayerPanel, index)) return
+        if (closed || failed || recovering || psdPath == null || mouseDown || finishingStroke) return
+        if (planSelectionRequest(latestLayerPanel, index) != SelectionRequest.START) return
         latestLayerPanel = latestLayerPanel.copy(selecting = true, error = null)
         onLayersChanged?.invoke(latestLayerPanel)
         worker.execute {
@@ -259,6 +259,10 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
                 publishLayers(LayerPanelState.from(layerState))
                 SwingUtilities.invokeLater { if (!closed) invalidateFrame() }
             } catch (e: Exception) {
+                // Preserve cleanup diagnostics even when the original failure drives context recovery.
+                (e.suppressed.toList() + (e.cause?.suppressed?.toList() ?: emptyList())).forEach {
+                    System.err.println("Selection document cleanup also failed: ${it.javaClass.simpleName}: ${it.message}")
+                }
                 if (!recoverAfterLoss(e)) {
                     val uncertain = e is SelectionUploadUncertainException || isPreviewContextLoss(e)
                     val detail = "${e.javaClass.simpleName}: ${e.message}"

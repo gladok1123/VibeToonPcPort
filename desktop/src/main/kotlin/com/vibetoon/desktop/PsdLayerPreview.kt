@@ -17,8 +17,7 @@ internal fun loadPsdLayer(host: Long, path: String, requestedIndex: Int?, state:
 
 internal fun selectPsdLayer(host: Long, path: String, index: Int, state: DesktopLayerState) {
     guardSelectionUpload { markUploadAttempt ->
-        val doc = PsdNative.nativeOpen(path)
-        try {
+        withSelectionDocument({ PsdNative.nativeOpen(path) }, { PsdNative.nativeClose(it) }) { doc ->
             // Compare the full physical metadata list. This is not a pixel/file identity check.
             val count = PsdNative.nativeGetLayerCount(doc)
             require(index in 0 until count && count == state.layers.size) { "PSD layer list changed; reopen the preview" }
@@ -26,7 +25,7 @@ internal fun selectPsdLayer(host: Long, path: String, index: Int, state: Desktop
                 "PSD layer metadata changed; reopen the preview"
             }
             uploadLayer(host, doc, index, state, markUploadAttempt)
-        } finally { PsdNative.nativeClose(doc) }
+        }
     }
 }
 

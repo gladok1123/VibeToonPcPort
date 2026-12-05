@@ -17,3 +17,20 @@ internal fun <T> guardSelectionUpload(block: (markUploadAttempt: () -> Unit) -> 
         throw e
     }
 }
+
+/** Always close exactly once; a cleanup failure must not mask the original operation failure. */
+internal fun <D, T> withSelectionDocument(open: () -> D, close: (D) -> Unit, action: (D) -> T): T {
+    val document = open()
+    var failure: Throwable? = null
+    try {
+        return action(document)
+    } catch (t: Throwable) {
+        failure = t
+        throw t
+    } finally {
+        if (failure == null) close(document)
+        else try { close(document) } catch (cleanup: Throwable) {
+            if (failure !== cleanup) failure.addSuppressed(cleanup)
+        }
+    }
+}

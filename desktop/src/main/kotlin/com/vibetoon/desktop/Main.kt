@@ -52,7 +52,12 @@ fun main(args: Array<String>) {
                     val target = initial.layers.indices.firstOrNull { it != initial.selectedIndex && isPreviewable(initial.layers[it]) }
                         ?: error("PSD smoke needs a second previewable layer")
                     val beforeSelection = preview.framesCompleted
-                    SwingUtilities.invokeLater { preview.selectLayer(target) }
+                    SwingUtilities.invokeLater {
+                        preview.selectLayer(target)
+                        // Same-EDT burst while selecting: repeats and a different request must not queue.
+                        preview.selectLayer(target)
+                        initial.selectedIndex?.let { preview.selectLayer(it) }
+                    }
                     var attempts = 0
                     while ((preview.latestLayerPanel.selectedIndex != target || preview.framesCompleted <= beforeSelection) && attempts++ < 100) delay(100)
                     check(preview.latestLayerPanel.selectedIndex == target && preview.framesCompleted > beforeSelection && preview.latestLayerPanel.error == null) {

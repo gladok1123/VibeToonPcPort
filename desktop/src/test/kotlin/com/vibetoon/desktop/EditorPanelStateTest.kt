@@ -186,6 +186,25 @@ class EditorPanelStateTest {
         assertNull(inputPreviewLayer(LayerPanelState.from(state)))
     }
 
+    @Test fun selectionRequestsAreSingleFlightAndDoNotReloadTheCommittedLayer() {
+        val state = DesktopLayerState()
+        assertEquals(SelectionRequest.IGNORE_UNAVAILABLE, planSelectionRequest(LayerPanelState(), 0))
+        assertTrue(state.open("p", listOf(layer(42), layer(7), layer(9, kind = 1))))
+        assertTrue(state.selectPhysicalIndex(0))
+        val selected = LayerPanelState.from(state)
+        assertEquals(SelectionRequest.NO_OP, planSelectionRequest(selected, 0))
+        assertEquals(SelectionRequest.START, planSelectionRequest(selected, 1))
+        assertEquals(SelectionRequest.START, planSelectionRequest(selected, -1))
+        assertEquals(SelectionRequest.START, planSelectionRequest(selected, 2))
+        for (index in listOf(0, 1, -1)) {
+            assertEquals(SelectionRequest.IGNORE_PENDING, planSelectionRequest(selected.copy(selecting = true), index))
+            assertEquals(SelectionRequest.IGNORE_UNAVAILABLE, planSelectionRequest(selected.copy(unavailable = true), index))
+        }
+        assertEquals(SelectionRequest.START, planSelectionRequest(selected.copy(timelineMarker = null), 0))
+        state.close()
+        assertEquals(SelectionRequest.IGNORE_UNAVAILABLE, planSelectionRequest(LayerPanelState.from(state), 0))
+    }
+
     @Test fun everyPanelIconIsPinnedAndAvailable() {
         val paths = listOf(EditorIcons.BRUSH, EditorIcons.ERASER, EditorIcons.SAVE, EditorIcons.UNDO,
             EditorIcons.REDO, EditorIcons.LAYERS, EditorIcons.VISIBLE, EditorIcons.HIDDEN, EditorIcons.PLAY, EditorIcons.PAUSE)

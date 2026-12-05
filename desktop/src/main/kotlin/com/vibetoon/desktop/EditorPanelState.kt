@@ -65,6 +65,15 @@ internal fun inputPreviewLayer(panel: LayerPanelState): LayerInfo? {
 internal fun alreadySelectedPreviewLayer(panel: LayerPanelState, index: Int): Boolean =
     inputPreviewLayer(panel) != null && selectedLayerRecord(panel)?.index == index
 
+/** Single in-flight request, with no implicit queue or reload of the active preview. */
+internal enum class SelectionRequest { IGNORE_UNAVAILABLE, IGNORE_PENDING, NO_OP, START }
+internal fun planSelectionRequest(panel: LayerPanelState, index: Int): SelectionRequest = when {
+    panel.unavailable || !panel.loaded || panel.layers.isEmpty() -> SelectionRequest.IGNORE_UNAVAILABLE
+    panel.selecting -> SelectionRequest.IGNORE_PENDING
+    alreadySelectedPreviewLayer(panel, index) -> SelectionRequest.NO_OP
+    else -> SelectionRequest.START // Invalid indices and non-previewable records fail on the worker.
+}
+
 /** Buttons follow the validated snapshot; while unavailable or loading there is no navigation target. */
 internal fun panelNavigationTarget(hasPsd: Boolean, panel: LayerPanelState, direction: Int): Int? {
     require(direction == -1 || direction == 1)

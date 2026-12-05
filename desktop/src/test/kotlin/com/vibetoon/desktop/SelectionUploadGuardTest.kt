@@ -28,6 +28,39 @@ class SelectionUploadGuardTest {
         assertSame(close, cleanup.cause)
     }
 
+    @Test fun cleanupNeverMasksPrimaryFailureAndRunsExactlyOnce() {
+        var opens = 0; var closes = 0
+        val primary = IllegalStateException("EGL_CONTEXT_LOST: injected")
+        val cleanup = IllegalStateException("close failed")
+        val caught = assertFailsWith<IllegalStateException> {
+            guardSelectionUpload<Unit> { mark ->
+                withSelectionDocument({ opens++; 12 }, { closes++; throw cleanup }) { _: Int -> mark(); throw primary }
+            }
+        }
+        assertSame(primary, caught)
+        assertTrue(isPreviewContextLoss(caught))
+        assertSame(cleanup, caught.suppressed.single())
+        assertEquals(1, opens); assertEquals(1, closes)
+        val upload = IllegalStateException("upload failed")
+        val wrapped = assertFailsWith<SelectionUploadUncertainException> {
+            guardSelectionUpload<Unit> { mark ->
+                withSelectionDocument({ 1 }, { throw cleanup }) { _: Int -> mark(); throw upload }
+            }
+        }
+        assertSame(upload, wrapped.cause)
+        assertSame(cleanup, upload.suppressed.single())
+        val closeOnly = assertFailsWith<SelectionUploadUncertainException> {
+            guardSelectionUpload<Unit> { mark -> withSelectionDocument({ 1 }, { throw cleanup }) { _: Int -> mark() } }
+        }
+        assertSame(cleanup, closeOnly.cause)
+        assertEquals(8, withSelectionDocument({ 7 }, { closes++ }) { it + 1 })
+        assertEquals(2, closes)
+        assertFailsWith<IllegalArgumentException> {
+            withSelectionDocument<Int, Unit>({ throw IllegalArgumentException("open") }, { closes++ }) { }
+        }
+        assertEquals(2, closes)
+    }
+
     @Test fun contextLossRemainsRecognizableForExistingRecoveryAndSuccessReturnsValue() {
         val loss = IllegalStateException("EGL_CONTEXT_LOST: injected")
         assertSame(loss, assertFailsWith<IllegalStateException> { guardSelectionUpload<Unit> { mark -> mark(); throw loss } })
