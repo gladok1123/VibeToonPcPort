@@ -1,6 +1,7 @@
 package com.vibetoon.desktop
 
 import com.vibetoon.nativebridge.LayerInfo
+import com.vibetoon.domain.project.StaticPreviewTimelineMarker
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -85,7 +86,8 @@ class EditorPanelStateTest {
     @Test fun metadataLabelsDistinguishOpacityFromChannelAndUsePhysicalIndex() {
         val info = layer(70, visible = false).copy(x = -17, y = 29, width = 12, height = 4,
             opacity = 0.5f, hasAlphaChannel = false, isClipped = true, parentId = 8)
-        val panel = LayerPanelState(layers = listOf(layer(5), info), selectedIndex = 1, loaded = true)
+        val panel = LayerPanelState(layers = listOf(layer(5), info), selectedIndex = 1, loaded = true,
+            timelineMarker = StaticPreviewTimelineMarker(info.id, info.name))
         val lines = selectedLayerMetadata(panel)
         assertEquals("PSD record 1 · hidden", lines[0])
         assertEquals("PSD bounds: -17, 29 · 12 × 4", lines[1])
@@ -124,6 +126,43 @@ class EditorPanelStateTest {
         assertNull(LayerPanelState.from(state).timelineMarker)
         state.close()
         assertNull(LayerPanelState.from(state).timelineMarker)
+    }
+
+    @Test fun selectionPropertiesMarkerAndNavigationShareOneValidatedSnapshot() {
+        val state = DesktopLayerState()
+        val hidden = layer(7, visible = false).copy(x = -3, opacity = 0.5f, hasAlphaChannel = true)
+        assertTrue(state.open("p", listOf(layer(42), layer(8, kind = 1), hidden)))
+        assertTrue(state.selectPhysicalIndex(0))
+        val first = LayerPanelState.from(state)
+        assertEquals(2, panelNavigationTarget(true, first, 1))
+        assertNull(panelNavigationTarget(true, first, -1))
+        val pending = first.copy(selecting = true)
+        assertNull(panelNavigationTarget(true, pending, 1))
+        assertTrue(selectedLayerMetadata(pending).first().startsWith("Previous PSD record 0"))
+        assertTrue(isolatedTimelineCaption(true, pending).startsWith("Previous preview: PSD record 0"))
+        assertTrue(state.selectPhysicalIndex(2))
+        val second = LayerPanelState.from(state)
+        assertEquals(0, panelNavigationTarget(true, second, -1))
+        assertEquals(hidden, selectedLayerRecord(second)?.layer)
+        assertEquals("PSD record 2 · hidden", selectedLayerMetadata(second).first())
+        assertTrue(isolatedTimelineCaption(true, second).contains("PSD record 2 · layer 7"))
+        assertTrue(selectedLayerMetadata(second.copy(unavailable = true)).first().startsWith("Last known PSD record 2"))
+        assertNull(panelNavigationTarget(true, second.copy(unavailable = true), -1))
+        val corrupt = listOf(second.copy(timelineMarker = null), second.copy(selectedIndex = 0),
+            second.copy(timelineMarker = StaticPreviewTimelineMarker(7, "renamed")), second.copy(selectedIndex = null))
+        for (invalid in corrupt) {
+            assertEquals(LayerPanelMessage.INVALID_SELECTION, layerPanelMessage(true, invalid))
+            assertNull(selectedLayerRecord(invalid))
+            assertTrue(selectedLayerMetadata(invalid).isEmpty())
+            assertEquals("No selected preview layer · no timeline frames", isolatedTimelineCaption(true, invalid))
+            assertNull(panelNavigationTarget(true, invalid, -1))
+            assertNull(panelNavigationTarget(true, invalid, 1))
+        }
+        assertTrue(state.selectPhysicalIndex(null))
+        val none = LayerPanelState.from(state)
+        assertEquals(0, panelNavigationTarget(true, none, 1))
+        assertEquals(2, panelNavigationTarget(true, none, -1))
+        assertNull(panelNavigationTarget(false, none, 1))
     }
 
     @Test fun everyPanelIconIsPinnedAndAvailable() {

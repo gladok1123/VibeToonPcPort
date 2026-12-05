@@ -65,17 +65,18 @@ internal fun LayerPanel(panel: LayerPanelState, hasPsd: Boolean, onSelect: (Int)
             }
             if (panel.selecting) Text("Loading selection…")
             panel.error?.let { Text("Layer error: $it", color = MaterialTheme.colors.error) }
-            val previous = adjacentPreviewableIndex(panel.layers, panel.selectedIndex, -1)
-            val next = adjacentPreviewableIndex(panel.layers, panel.selectedIndex, 1)
+            val previous = panelNavigationTarget(hasPsd, panel, -1)
+            val next = panelNavigationTarget(hasPsd, panel, 1)
             Row {
                 Button(onClick = { previous?.let(onSelect) }, enabled = hasPsd && !panel.unavailable && previous != null && !panel.selecting) { Text("Previous") }
                 Button(onClick = { next?.let(onSelect) }, enabled = hasPsd && !panel.unavailable && next != null && !panel.selecting) { Text("Next") }
             }
-            selectedLayerMetadata(panel).forEach { Text(it) }
+            if (hasPsd) selectedLayerMetadata(panel).forEach { Text(it) }
+            val selectedIndex = if (hasPsd) selectedLayerRecord(panel)?.index else null
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 panel.layers.forEachIndexed { index, layer ->
-                    val selected = panel.selectedIndex == index
-                    val enabled = hasPsd && !panel.unavailable && isPreviewable(layer) && !panel.selecting
+                    val selected = selectedIndex == index
+                    val enabled = hasPsd && panel.loaded && !panel.unavailable && isPreviewable(layer) && !panel.selecting
                     val background = if (selected) MaterialTheme.colors.primary else MaterialTheme.colors.surface
                     val foreground = if (selected) MaterialTheme.colors.onPrimary else MaterialTheme.colors.onSurface
                     Row(Modifier.fillMaxWidth().background(background).clickable(enabled = enabled) { onSelect(index) }.padding(4.dp)) {

@@ -40,6 +40,28 @@ internal data class LayerPanelState(
     }
 }
 
+/** All selected-record consumers use the same validated identity and physical index. */
+internal data class SelectedLayerRecord(val index: Int, val layer: LayerInfo, val marker: StaticPreviewTimelineMarker)
+
+internal fun selectedLayerRecord(panel: LayerPanelState): SelectedLayerRecord? {
+    if (!panel.loaded) return null
+    val index = panel.selectedIndex ?: return null
+    val layer = panel.layers.getOrNull(index) ?: return null
+    val marker = panel.timelineMarker ?: return null
+    if (marker.layerId != layer.id || marker.layerName != layer.name) return null
+    return SelectedLayerRecord(index, layer, marker)
+}
+
+internal fun selectionConsistent(panel: LayerPanelState): Boolean =
+    if (panel.selectedIndex == null) panel.timelineMarker == null else selectedLayerRecord(panel) != null
+
+/** Buttons follow the validated snapshot; while unavailable or loading there is no navigation target. */
+internal fun panelNavigationTarget(hasPsd: Boolean, panel: LayerPanelState, direction: Int): Int? {
+    require(direction == -1 || direction == 1)
+    if (!hasPsd || !panel.loaded || panel.unavailable || panel.selecting || !selectionConsistent(panel)) return null
+    return adjacentPreviewableIndex(panel.layers, panel.selectedIndex, direction)
+}
+
 internal enum class LayerPanelMessage { NO_PSD, LOADING, EMPTY, NO_PREVIEWABLE, INVALID_SELECTION, UNAVAILABLE, READY }
 
 /** Distinguish empty/error states from loading; an invalid selection never indexes the list. */
@@ -49,7 +71,7 @@ internal fun layerPanelMessage(hasPsd: Boolean, panel: LayerPanelState): LayerPa
     !panel.loaded -> LayerPanelMessage.LOADING
     panel.layers.isEmpty() -> LayerPanelMessage.EMPTY
     panel.layers.none(::isPreviewable) -> LayerPanelMessage.NO_PREVIEWABLE
-    panel.selectedIndex != null && panel.selectedIndex !in panel.layers.indices -> LayerPanelMessage.INVALID_SELECTION
+    !selectionConsistent(panel) -> LayerPanelMessage.INVALID_SELECTION
     panel.unavailable -> LayerPanelMessage.UNAVAILABLE
     else -> LayerPanelMessage.READY
 }
@@ -59,21 +81,23 @@ internal fun isolatedTimelineCaption(hasPsd: Boolean, panel: LayerPanelState): S
     if (!hasPsd) return "No PSD selected · no timeline frames"
     if (panel.unavailable) return "Preview unavailable · no timeline frames"
     if (!panel.loaded) return "Loading preview · no timeline frames"
-    val index = panel.selectedIndex
-    val layer = index?.let { panel.layers.getOrNull(it) }
-    val marker = panel.timelineMarker
-    if (layer == null || marker == null || !isPreviewable(layer) || marker.layerId != layer.id || marker.layerName != layer.name)
-        return "No selected preview layer · no timeline frames"
+    val selected = selectedLayerRecord(panel)
+    if (selected == null || !isPreviewable(selected.layer)) return "No selected preview layer · no timeline frames"
     val label = if (panel.selecting) "Previous preview" else "Isolated preview"
-    return "$label: PSD record $index · ${layer.name} · static marker ${marker.markerIndex} (not a frame)"
+    return "$label: PSD record ${selected.index} · ${selected.layer.name} · static marker ${selected.marker.markerIndex} (not a frame)"
 }
 
 /** Labels describe source metadata, not actual composite alpha or preview geometry. */
 internal fun selectedLayerMetadata(panel: LayerPanelState): List<String> {
-    val index = panel.selectedIndex ?: return emptyList()
-    val layer = panel.layers.getOrNull(index) ?: return emptyList()
+    val selected = selectedLayerRecord(panel) ?: return emptyList()
+    val layer = selected.layer
+    val prefix = when {
+        panel.unavailable -> "Last known PSD record"
+        panel.selecting -> "Previous PSD record"
+        else -> "PSD record"
+    }
     return listOf(
-        "PSD record $index · ${if (layer.isVisible) "visible" else "hidden"}",
+        "$prefix ${selected.index} · ${if (layer.isVisible) "visible" else "hidden"}",
         "PSD bounds: ${layer.x}, ${layer.y} · ${layer.width} × ${layer.height}",
         "Layer opacity: ${(layer.opacity * 100).roundToInt()}% · blend: ${layer.blendMode}",
         "Transparency channel: ${if (layer.hasAlphaChannel) "present" else "absent"}",
