@@ -20,5 +20,8 @@ internal fun exportCli(args: Array<String>): Int {
             is ExportResult.Failure -> { System.err.println(result.message); 2 }
         }
     } catch (e: Exception) { System.err.println("Export failed: ${e.message ?: e.javaClass.simpleName}"); 2 }
-    catch (e: LinkageError) { System.err.println("Export native library unavailable: ${e.message}"); 2 }
+    catch (e: LinkageError) {
+        System.err.println("Export native library unavailable: ${e.message}. On Windows, run the packaged Check-Runtime.ps1; missing ANGLE, zlib, JAWT or other dependencies can also cause this error.")
+        2
+    }
 }

@@ -14,6 +14,8 @@ $inputs = [ordered]@{
     'libz.dll' = (Join-Path $angle 'bin/libz.dll')
     'LICENSE' = (Join-Path $root 'LICENSE')
     'THIRD_PARTY_NOTICES.txt' = (Join-Path $root 'THIRD_PARTY_NOTICES.txt')
+    'Check-Runtime.ps1' = (Join-Path $root 'tools/windows/Check-Runtime.ps1')
+    'README-RUNTIME.txt' = (Join-Path $root 'tools/windows/README-RUNTIME.txt')
     'licenses/ANGLE.txt' = (Join-Path $angle 'share/angle/copyright')
     'licenses/ANGLE-xxHash.txt' = (Join-Path $root 'desktop/src/main/resources/licenses/angle-xxhash/LICENSE')
     'licenses/Zlib-vcpkg.txt' = (Join-Path $angle 'share/zlib/copyright')
@@ -51,7 +53,7 @@ if (!(Test-Path -LiteralPath (Join-Path $app 'runtime/bin/jawt.dll') -PathType L
 $packagedNative = @(Get-ChildItem -LiteralPath $app -Recurse -Filter 'vibetoon_native.dll' -File)
 if ($packagedNative.Count -ne 1) { throw "Expected exactly one bundled JNI DLL, found $($packagedNative.Count)" }
 if ((Get-FileHash -LiteralPath $packagedNative[0].FullName -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $inputs['vibetoon_native.dll'] -Algorithm SHA256).Hash) { throw 'Bundled JNI DLL differs from input' }
-foreach ($name in @('libEGL.dll', 'libGLESv2.dll', 'libz.dll', 'LICENSE', 'THIRD_PARTY_NOTICES.txt')) { Copy-Item -LiteralPath $inputs[$name] -Destination (Join-Path $app $name) -Force }
+foreach ($name in @('libEGL.dll', 'libGLESv2.dll', 'libz.dll', 'LICENSE', 'THIRD_PARTY_NOTICES.txt', 'Check-Runtime.ps1', 'README-RUNTIME.txt')) { Copy-Item -LiteralPath $inputs[$name] -Destination (Join-Path $app $name) -Force }
 $licenses = Join-Path $app 'licenses'
 New-Item -ItemType Directory -Force $licenses | Out-Null
 foreach ($name in @('licenses/ANGLE.txt', 'licenses/ANGLE-xxHash.txt', 'licenses/Zlib-vcpkg.txt', 'licenses/Chromium.txt', 'licenses/Chromium-zlib.txt', 'licenses/PSD-SDK.txt', 'licenses/JCodec.txt', 'licenses/JSR305.txt', 'licenses/Apache-2.0.txt', 'licenses/Commons-Compress-NOTICE.txt', 'licenses/Commons-IO-NOTICE.txt', 'licenses/Commons-Lang-NOTICE.txt', 'licenses/Commons-Codec-NOTICE.txt', 'licenses/Catppuccin.txt', 'licenses/Tabler.txt')) {

@@ -110,3 +110,5 @@ This inventory is incomplete and is not a release-ready licensing audit.
     were present on the hosted runner; this package does not bundle or install
     a redistributable. Clean-system prerequisites, distribution permissions,
     servicing and license terms require independent review before release.
+    The bundled Check-Runtime.ps1 is a project-written diagnostic that probes
+    system libraries only; it does not redistribute, install, or license them.
