@@ -92,7 +92,7 @@ internal fun LayerPanel(panel: LayerPanelState, hasPsd: Boolean, onSelect: (Int)
 }
 
 @Composable
-internal fun TimelinePanel(triangle: Boolean, playing: Boolean, onToggle: () -> Unit) {
+internal fun TimelinePanel(triangle: Boolean, playing: Boolean, hasPsd: Boolean, panel: LayerPanelState, onToggle: () -> Unit) {
     Surface(color = MaterialTheme.colors.surface) {
         Row(Modifier.fillMaxWidth().padding(6.dp)) {
             Text("Timeline · placeholder ")
@@ -103,7 +103,7 @@ internal fun TimelinePanel(triangle: Boolean, playing: Boolean, onToggle: () -> 
             } else {
                 TablerIcon(EditorIcons.PLAY, "Playback unavailable")
                 Spacer(Modifier.width(5.dp)); TablerIcon(EditorIcons.PAUSE, "Pause unavailable")
-                Text(" Playback unavailable")
+                Text(" Playback unavailable · ${isolatedTimelineCaption(hasPsd, panel)}")
             }
         }
     }

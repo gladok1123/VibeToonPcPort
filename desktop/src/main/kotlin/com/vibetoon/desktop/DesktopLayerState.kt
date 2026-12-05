@@ -4,6 +4,7 @@ import com.vibetoon.domain.project.LayerSelectionController
 import com.vibetoon.domain.project.LayerSelectionSnapshot
 import com.vibetoon.domain.project.LayerSummary
 import com.vibetoon.domain.project.ProjectSelection
+import com.vibetoon.domain.project.StaticPreviewTimelineMarker
 import com.vibetoon.nativebridge.LayerInfo
 import java.util.Collections
 
@@ -23,6 +24,7 @@ internal class DesktopLayerState {
             return records.indexOfFirst { it.id == id }.takeIf { it >= 0 }
         }
     val selectedLayer: LayerInfo? get() = selectedIndex?.let { records[it] }
+    val timelineMarker: StaticPreviewTimelineMarker? get() = StaticPreviewTimelineMarker.from(controller.selection)
 
     /** Records must be in physical PSD index order. Failed opens leave the previous snapshot intact. */
     fun open(projectId: String, layers: List<LayerInfo>): Boolean {

@@ -154,7 +154,7 @@ fun main(args: Array<String>) {
                     } else Text("Native startup failed: ${startup.exceptionOrNull()?.message}", modifier = Modifier.weight(1f))
                     LayerPanel(layerPanel, psdPath != null) { preview?.selectLayer(it) }
                 }
-                TimelinePanel(triangle, playing) {
+                TimelinePanel(triangle, playing, psdPath != null, layerPanel) {
                     playing = !playing
                     preview?.let { SwingUtilities.invokeLater { it.setPlaying(playing) } }
                 }

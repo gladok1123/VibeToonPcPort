@@ -98,6 +98,34 @@ class EditorPanelStateTest {
         assertTrue(selectedLayerMetadata(panel.copy(selectedIndex = null)).isEmpty())
     }
 
+    @Test fun timelineMarkerFollowsOnlyCommittedLayerSelectionAndClearsOnClose() {
+        val state = DesktopLayerState()
+        assertEquals("No PSD selected · no timeline frames", isolatedTimelineCaption(false, LayerPanelState()))
+        assertEquals("Loading preview · no timeline frames", isolatedTimelineCaption(true, LayerPanelState()))
+        assertTrue(state.open("p", listOf(layer(42), layer(8, kind = 1), layer(7, visible = false))))
+        assertEquals("No selected preview layer · no timeline frames", isolatedTimelineCaption(true, LayerPanelState.from(state)))
+        assertTrue(state.selectPhysicalIndex(0))
+        val previous = LayerPanelState.from(state)
+        assertEquals("Isolated preview: PSD record 0 · layer 42 · static marker 0 (not a frame)", isolatedTimelineCaption(true, previous))
+        assertTrue(isolatedTimelineCaption(true, previous.copy(selecting = true)).startsWith("Previous preview:"))
+        assertFalse(state.selectPhysicalIndex(500))
+        assertEquals(previous.timelineMarker, LayerPanelState.from(state, "failure").timelineMarker)
+        assertTrue(state.selectPhysicalIndex(2))
+        val current = LayerPanelState.from(state)
+        assertEquals(7, current.timelineMarker?.layerId)
+        assertEquals(42, previous.timelineMarker?.layerId)
+        assertEquals("Isolated preview: PSD record 2 · layer 7 · static marker 0 (not a frame)", isolatedTimelineCaption(true, current))
+        assertEquals("Preview unavailable · no timeline frames", isolatedTimelineCaption(true, current.copy(unavailable = true)))
+        assertEquals("No selected preview layer · no timeline frames", isolatedTimelineCaption(true, current.copy(selectedIndex = 0)))
+        assertEquals("No selected preview layer · no timeline frames", isolatedTimelineCaption(true, current.copy(selectedIndex = 99)))
+        assertTrue(state.selectPhysicalIndex(1))
+        assertEquals("No selected preview layer · no timeline frames", isolatedTimelineCaption(true, LayerPanelState.from(state)))
+        assertTrue(state.selectPhysicalIndex(null))
+        assertNull(LayerPanelState.from(state).timelineMarker)
+        state.close()
+        assertNull(LayerPanelState.from(state).timelineMarker)
+    }
+
     @Test fun everyPanelIconIsPinnedAndAvailable() {
         val paths = listOf(EditorIcons.BRUSH, EditorIcons.ERASER, EditorIcons.SAVE, EditorIcons.UNDO,
             EditorIcons.REDO, EditorIcons.LAYERS, EditorIcons.VISIBLE, EditorIcons.HIDDEN, EditorIcons.PLAY, EditorIcons.PAUSE)

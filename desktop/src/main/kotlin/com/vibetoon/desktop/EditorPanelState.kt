@@ -1,6 +1,7 @@
 package com.vibetoon.desktop
 
 import com.vibetoon.nativebridge.LayerInfo
+import com.vibetoon.domain.project.StaticPreviewTimelineMarker
 import java.util.Collections
 import kotlin.math.roundToInt
 
@@ -30,11 +31,12 @@ internal data class LayerPanelState(
     val selecting: Boolean = false,
     val loaded: Boolean = false,
     val unavailable: Boolean = false,
+    val timelineMarker: StaticPreviewTimelineMarker? = null,
 ) {
     companion object {
         fun from(state: DesktopLayerState, error: String? = null, unavailable: Boolean = false) =
             LayerPanelState(Collections.unmodifiableList(ArrayList(state.layers)), state.selectedIndex, error,
-                loaded = state.isOpen, unavailable = unavailable)
+                loaded = state.isOpen, unavailable = unavailable, timelineMarker = state.timelineMarker)
     }
 }
 
@@ -50,6 +52,20 @@ internal fun layerPanelMessage(hasPsd: Boolean, panel: LayerPanelState): LayerPa
     panel.selectedIndex != null && panel.selectedIndex !in panel.layers.indices -> LayerPanelMessage.INVALID_SELECTION
     panel.unavailable -> LayerPanelMessage.UNAVAILABLE
     else -> LayerPanelMessage.READY
+}
+
+/** Project only the successfully selected previewable physical record, rejecting stale/inconsistent snapshots. */
+internal fun isolatedTimelineCaption(hasPsd: Boolean, panel: LayerPanelState): String {
+    if (!hasPsd) return "No PSD selected · no timeline frames"
+    if (panel.unavailable) return "Preview unavailable · no timeline frames"
+    if (!panel.loaded) return "Loading preview · no timeline frames"
+    val index = panel.selectedIndex
+    val layer = index?.let { panel.layers.getOrNull(it) }
+    val marker = panel.timelineMarker
+    if (layer == null || marker == null || !isPreviewable(layer) || marker.layerId != layer.id || marker.layerName != layer.name)
+        return "No selected preview layer · no timeline frames"
+    val label = if (panel.selecting) "Previous preview" else "Isolated preview"
+    return "$label: PSD record $index · ${layer.name} · static marker ${marker.markerIndex} (not a frame)"
 }
 
 /** Labels describe source metadata, not actual composite alpha or preview geometry. */
