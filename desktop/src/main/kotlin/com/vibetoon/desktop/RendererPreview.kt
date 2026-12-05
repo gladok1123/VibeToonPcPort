@@ -278,14 +278,17 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
         onLayersChanged?.invoke(latestLayerPanel)
         worker.execute {
             if (workerTerminalFailure) return@execute
+            val closeTracker = PsdCloseTracker()
             try {
                 check(host != 0L) { "Preview is still starting" }
-                selectPsdLayer(host, psdPath, index, layerState)
+                selectPsdLayer(host, psdPath, index, layerState, closeTracker)
                 publishLayers(LayerPanelState.from(layerState))
                 SwingUtilities.invokeLater { if (!closed) invalidateFrame() }
             } catch (e: Throwable) {
                 // Preserve cleanup diagnostics even when the original failure drives context recovery.
                 logPreviewRelatedFailures(e)
+                val closeFailure = psdCloseFailureDetail(closeTracker, e)
+                if (closeFailure != null) { publishRendererFailure(closeFailure); return@execute }
                 if (!recoverAfterLoss(e)) {
                     if (isPreviewContextLoss(e)) return@execute // recovery failure already published
                     val detail = "${e.javaClass.simpleName}: ${e.message}"
@@ -366,12 +369,13 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
         worker.execute {
             if (workerTerminalFailure) return@execute
             val started = System.nanoTime()
+            val closeTracker = PsdCloseTracker()
             try {
                 if (host == 0L) {
                     hostWidth = pixelWidth; hostHeight = pixelHeight
                     host = if (triangle) NativeSmoke.createTriangleHost(pixelWidth, pixelHeight) else NativeSmoke.createHost(pixelWidth, pixelHeight)
                     if (psdPath != null) {
-                        loadPsdLayer(host, psdPath, layerIndex, layerState)
+                        loadPsdLayer(host, psdPath, layerIndex, layerState, closeTracker)
                         publishLayers(LayerPanelState.from(layerState))
                     }
                 } else if (hostWidth != pixelWidth || hostHeight != pixelHeight) {
@@ -403,6 +407,8 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
                 }
             } catch (e: Throwable) {
                 logPreviewRelatedFailures(e)
+                val closeFailure = psdCloseFailureDetail(closeTracker, e)
+                if (closeFailure != null) { publishRendererFailure(closeFailure); return@execute }
                 if (recoverAfterLoss(e)) {
                     SwingUtilities.invokeLater { if (!closed) { busy = false; invalidateFrame() } }
                     return@execute

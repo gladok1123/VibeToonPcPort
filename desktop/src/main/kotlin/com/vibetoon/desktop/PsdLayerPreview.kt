@@ -4,8 +4,8 @@ import com.vibetoon.nativebridge.PsdNative
 import java.nio.ByteBuffer
 
 /** Isolated, fitted layer preview; not PSD document composition or export. All calls use the GL worker. */
-internal fun loadPsdLayer(host: Long, path: String, requestedIndex: Int?, state: DesktopLayerState) {
-    withPsdDocument({ PsdNative.nativeOpen(path) }, { PsdNative.nativeClose(it) }) { doc ->
+internal fun loadPsdLayer(host: Long, path: String, requestedIndex: Int?, state: DesktopLayerState, closeTracker: PsdCloseTracker = PsdCloseTracker()) {
+    withPsdDocument({ PsdNative.nativeOpen(path) }, { PsdNative.nativeClose(it) }, closeTracker) { doc ->
         val records = (0 until PsdNative.nativeGetLayerCount(doc)).map { PsdNative.nativeGetLayerInfo(doc, it) }
         check(state.open(path, records)) { "Invalid PSD layer list: ${state.error}" }
         val index = requestedIndex ?: records.indexOfFirst(::isPreviewable).takeIf { it >= 0 }
@@ -14,9 +14,9 @@ internal fun loadPsdLayer(host: Long, path: String, requestedIndex: Int?, state:
     }
 }
 
-internal fun selectPsdLayer(host: Long, path: String, index: Int, state: DesktopLayerState) {
+internal fun selectPsdLayer(host: Long, path: String, index: Int, state: DesktopLayerState, closeTracker: PsdCloseTracker = PsdCloseTracker()) {
     guardSelectionUpload { markUploadAttempt ->
-        withPsdDocument({ PsdNative.nativeOpen(path) }, { PsdNative.nativeClose(it) }) { doc ->
+        withPsdDocument({ PsdNative.nativeOpen(path) }, { PsdNative.nativeClose(it) }, closeTracker) { doc ->
             // Compare the full physical metadata list. This is not a pixel/file identity check.
             val count = PsdNative.nativeGetLayerCount(doc)
             require(index in 0 until count && count == state.layers.size) { "PSD layer list changed; reopen the preview" }

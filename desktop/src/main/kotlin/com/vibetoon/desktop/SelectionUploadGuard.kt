@@ -34,8 +34,17 @@ internal fun restorePsdAfterRecovery(hasPsd: Boolean, selectedIndex: Int?, initi
     if (selectedIndex == null) initial() else selected(selectedIndex)
 }
 
-/** Always close exactly once; a cleanup failure must not mask the original operation failure. */
-internal fun <D, T> withPsdDocument(open: () -> D, close: (D) -> Unit, action: (D) -> T): T {
+/** Per-operation, worker-owned evidence; a failed close does not prove a leak or successful release. */
+internal class PsdCloseTracker {
+    var failure: Throwable? = null
+        private set
+    internal fun record(error: Throwable) { failure = error }
+}
+
+/** Always attempt close once; keep the primary failure and track a separate close failure. */
+internal fun <D, T> withPsdDocument(
+    open: () -> D, close: (D) -> Unit, tracker: PsdCloseTracker = PsdCloseTracker(), action: (D) -> T,
+): T {
     val document = open()
     var failure: Throwable? = null
     try {
@@ -44,9 +53,17 @@ internal fun <D, T> withPsdDocument(open: () -> D, close: (D) -> Unit, action: (
         failure = t
         throw t
     } finally {
-        if (failure == null) close(document)
-        else try { close(document) } catch (cleanup: Throwable) {
+        try { close(document) } catch (cleanup: Throwable) {
+            tracker.record(cleanup)
+            if (failure == null) throw cleanup
             if (failure !== cleanup) failure.addSuppressed(cleanup)
         }
     }
+}
+
+/** Do not retry while a document close result is uncertain, even for a recognized context loss. */
+internal fun psdCloseFailureDetail(tracker: PsdCloseTracker, primary: Throwable): String? {
+    val close = tracker.failure ?: return null
+    return "PSD close failed; handle state unknown. Original: ${primary.javaClass.simpleName}: ${primary.message}; " +
+        "close: ${close.javaClass.simpleName}: ${close.message}"
 }

@@ -4,6 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertSame
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.test.assertFailsWith
 
@@ -84,6 +85,51 @@ class SelectionUploadGuardTest {
         assertSame(loss, caught)
         assertSame(close, selectionCleanupFailures(caught).single())
         assertTrue(isPreviewContextLoss(caught)); assertEquals(1, closed)
+    }
+
+    @Test fun failedCloseIsTrackedEvenBeforeUploadAndBlocksContextRecovery() {
+        val primary = IllegalStateException("EGL_CONTEXT_LOST: metadata")
+        val close = IllegalStateException("close failed")
+        val tracker = PsdCloseTracker()
+        var closes = 0
+        val caught = assertFailsWith<IllegalStateException> {
+            guardSelectionUpload<Unit> {
+                withPsdDocument({ 3 }, { closes++; throw close }, tracker) { _: Int -> throw primary }
+            }
+        }
+        assertSame(primary, caught); assertSame(close, caught.suppressed.single())
+        assertTrue(isPreviewContextLoss(caught)); assertSame(close, tracker.failure)
+        assertTrue(psdCloseFailureDetail(tracker, caught)!!.contains("handle state unknown"))
+        assertEquals(1, closes)
+        val successTracker = PsdCloseTracker()
+        assertEquals(4, withPsdDocument({ 3 }, {}, successTracker) { it + 1 })
+        assertNull(successTracker.failure); assertNull(psdCloseFailureDetail(successTracker, primary))
+    }
+
+    @Test fun closeOnlyAndSelfSuppressionAreRecordedWithoutLosingPrimary() {
+        val close = IllegalStateException("close")
+        val tracker = PsdCloseTracker()
+        assertSame(close, assertFailsWith<IllegalStateException> {
+            withPsdDocument({ 1 }, { throw close }, tracker) { }
+        })
+        assertSame(close, tracker.failure)
+        val afterUpload = PsdCloseTracker()
+        val wrapped = assertFailsWith<SelectionUploadUncertainException> {
+            guardSelectionUpload<Unit> { mark -> withPsdDocument({ 1 }, { throw close }, afterUpload) { mark() } }
+        }
+        assertSame(close, wrapped.cause); assertSame(close, afterUpload.failure)
+        assertTrue(psdCloseFailureDetail(afterUpload, wrapped)!!.contains("handle state unknown"))
+        val sameTracker = PsdCloseTracker()
+        assertSame(close, assertFailsWith<IllegalStateException> {
+            withPsdDocument({ 1 }, { throw close }, sameTracker) { throw close }
+        })
+        assertSame(close, sameTracker.failure)
+        assertTrue(close.suppressed.isEmpty())
+        val unopened = PsdCloseTracker()
+        assertFailsWith<IllegalArgumentException> {
+            withPsdDocument<Int, Unit>({ throw IllegalArgumentException("open") }, { error("must not close") }, unopened) { }
+        }
+        assertNull(unopened.failure)
     }
 
     @Test fun recoveryDistinguishesInitialPsdFromCommittedSelection() {
