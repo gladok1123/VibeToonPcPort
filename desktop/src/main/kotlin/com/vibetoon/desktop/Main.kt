@@ -76,7 +76,20 @@ fun main(args: Array<String>) {
                     attempts = 0
                     while (preview.strokePending() && attempts++ < 100) delay(100)
                     check(!preview.strokePending()) { "Synthetic mouse stroke did not finish" }
+                    val beforeSettleFrames = preview.framesCompleted
+                    SwingUtilities.invokeLater { preview.invalidateFrame() }
+                    attempts = 0
+                    while (preview.framesCompleted <= beforeSettleFrames && attempts++ < 100) delay(100)
+                    check(preview.framesCompleted > beforeSettleFrames) { "Preview did not redraw after mouse stroke" }
                     val afterMouse = preview.frameSignature
+                    val beforeReselectFrames = preview.framesCompleted
+                    SwingUtilities.invokeLater { preview.selectLayer(target); preview.invalidateFrame() }
+                    attempts = 0
+                    while (preview.framesCompleted <= beforeReselectFrames && attempts++ < 100) delay(100)
+                    check(preview.framesCompleted > beforeReselectFrames && preview.frameSignature == afterMouse &&
+                        preview.latestLayerPanel.selectedIndex == target && !preview.latestLayerPanel.selecting) {
+                        "Re-selecting current layer changed the isolated preview"
+                    }
                     preview.onNativePointer(0, 17, 0, 1, .5f, .5f, 1f, 20f, -20f)
                     preview.onNativePointer(2, 17, 0, 1, .5f, .5f, 1f, 20f, -20f)
                     attempts = 0

@@ -165,6 +165,27 @@ class EditorPanelStateTest {
         assertNull(panelNavigationTarget(false, none, 1))
     }
 
+    @Test fun inputAndReselectUseOnlyCommittedConsistentPreview() {
+        val state = DesktopLayerState()
+        val hidden = layer(7, visible = false).copy(x = -2, hasAlphaChannel = true)
+        assertTrue(state.open("p", listOf(layer(42), hidden, layer(9, kind = 1))))
+        assertTrue(state.selectPhysicalIndex(1))
+        val selected = LayerPanelState.from(state)
+        assertEquals(hidden, inputPreviewLayer(selected))
+        assertTrue(alreadySelectedPreviewLayer(selected, 1))
+        assertFalse(alreadySelectedPreviewLayer(selected, 0))
+        for (blocked in listOf(selected.copy(selecting = true), selected.copy(unavailable = true),
+            selected.copy(loaded = false), selected.copy(timelineMarker = null), selected.copy(selectedIndex = 0))) {
+            assertNull(inputPreviewLayer(blocked))
+            assertFalse(alreadySelectedPreviewLayer(blocked, 1))
+        }
+        assertTrue(state.selectPhysicalIndex(2))
+        assertNull(inputPreviewLayer(LayerPanelState.from(state)))
+        assertFalse(alreadySelectedPreviewLayer(LayerPanelState.from(state), 2))
+        state.close()
+        assertNull(inputPreviewLayer(LayerPanelState.from(state)))
+    }
+
     @Test fun everyPanelIconIsPinnedAndAvailable() {
         val paths = listOf(EditorIcons.BRUSH, EditorIcons.ERASER, EditorIcons.SAVE, EditorIcons.UNDO,
             EditorIcons.REDO, EditorIcons.LAYERS, EditorIcons.VISIBLE, EditorIcons.HIDDEN, EditorIcons.PLAY, EditorIcons.PAUSE)

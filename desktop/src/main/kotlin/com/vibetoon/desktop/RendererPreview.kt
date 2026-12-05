@@ -93,7 +93,7 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
                 if (e.button != MouseEvent.BUTTON1 || closed || failed || recovering || triangle || psdPath == null ||
                     mouseDown || finishingStroke || latestLayerPanel.selecting) return
                 val point = pointForMouse(e) ?: return
-                val layer = latestLayerPanel.selectedIndex?.let { latestLayerPanel.layers.getOrNull(it) } ?: return
+                val layer = inputPreviewLayer(latestLayerPanel) ?: return
                 if (point.first < 0f || point.second < 0f || point.first >= layer.width || point.second >= layer.height) return
                 canvas.requestFocusInWindow()
                 mouseDown = true; activeId = 0; activeKind = PointerKind.MOUSE; strokeTool = tool; lastPoint = point
@@ -159,13 +159,13 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
         val k = when (kind) { 0 -> PointerKind.PEN; 2 -> PointerKind.TOUCH; else -> return }
         if (phase == 0) {
             if (mouseDown || finishingStroke || latestLayerPanel.selecting) return
-            val info = latestLayerPanel.selectedIndex?.let { latestLayerPanel.layers.getOrNull(it) } ?: return
+            val info = inputPreviewLayer(latestLayerPanel) ?: return
             val image = frame ?: return
             val p = previewLayerPoint(x * canvas.width, y * canvas.height, canvas.width, canvas.height, image.width, image.height, info.width, info.height) ?: return
             if (p.first < 0f || p.second < 0f || p.first >= info.width || p.second >= info.height) return
             mouseDown = true; activeId = id; activeKind = k; strokeTool = if (eraser != 0) StrokeTool.ERASER else tool
         } else if (!mouseDown || activeId != id || activeKind != k) return
-        val info = latestLayerPanel.selectedIndex?.let { latestLayerPanel.layers.getOrNull(it) } ?: return cancelMouseStroke()
+        val info = inputPreviewLayer(latestLayerPanel) ?: return cancelMouseStroke()
         val image = frame ?: return cancelMouseStroke()
         val p = previewLayerPoint(x * canvas.width, y * canvas.height, canvas.width, canvas.height, image.width, image.height, info.width, info.height) ?: return cancelMouseStroke()
         lastPoint = p; lastPressure = pressure; lastTiltX = tiltX; lastTiltY = tiltY
@@ -192,7 +192,7 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
 
     private fun pointForMouse(e: MouseEvent): Pair<Float, Float>? {
         val image = frame ?: return null
-        val info = latestLayerPanel.selectedIndex?.let { latestLayerPanel.layers.getOrNull(it) } ?: return null
+        val info = inputPreviewLayer(latestLayerPanel) ?: return null
         return previewLayerPoint(e.x.toFloat(), e.y.toFloat(), canvas.width, canvas.height, image.width, image.height, info.width, info.height)
     }
 
@@ -249,6 +249,7 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
     internal fun selectLayer(index: Int) {
         check(SwingUtilities.isEventDispatchThread())
         if (closed || failed || recovering || psdPath == null || mouseDown || finishingStroke || latestLayerPanel.selecting || latestLayerPanel.layers.isEmpty()) return
+        if (alreadySelectedPreviewLayer(latestLayerPanel, index)) return
         latestLayerPanel = latestLayerPanel.copy(selecting = true, error = null)
         onLayersChanged?.invoke(latestLayerPanel)
         worker.execute {

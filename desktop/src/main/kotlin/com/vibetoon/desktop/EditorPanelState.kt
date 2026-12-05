@@ -55,6 +55,16 @@ internal fun selectedLayerRecord(panel: LayerPanelState): SelectedLayerRecord? {
 internal fun selectionConsistent(panel: LayerPanelState): Boolean =
     if (panel.selectedIndex == null) panel.timelineMarker == null else selectedLayerRecord(panel) != null
 
+/** Input uses the same committed record as the layer panel, never a pending or unavailable preview. */
+internal fun inputPreviewLayer(panel: LayerPanelState): LayerInfo? {
+    if (panel.unavailable || panel.selecting) return null
+    return selectedLayerRecord(panel)?.layer?.takeIf(::isPreviewable)
+}
+
+/** Re-selecting the committed preview is a no-op, so it does not discard GPU-only strokes. */
+internal fun alreadySelectedPreviewLayer(panel: LayerPanelState, index: Int): Boolean =
+    inputPreviewLayer(panel) != null && selectedLayerRecord(panel)?.index == index
+
 /** Buttons follow the validated snapshot; while unavailable or loading there is no navigation target. */
 internal fun panelNavigationTarget(hasPsd: Boolean, panel: LayerPanelState, direction: Int): Int? {
     require(direction == -1 || direction == 1)

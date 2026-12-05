@@ -76,7 +76,7 @@ internal fun LayerPanel(panel: LayerPanelState, hasPsd: Boolean, onSelect: (Int)
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 panel.layers.forEachIndexed { index, layer ->
                     val selected = selectedIndex == index
-                    val enabled = hasPsd && panel.loaded && !panel.unavailable && isPreviewable(layer) && !panel.selecting
+                    val enabled = hasPsd && panel.loaded && !panel.unavailable && isPreviewable(layer) && !panel.selecting && !selected
                     val background = if (selected) MaterialTheme.colors.primary else MaterialTheme.colors.surface
                     val foreground = if (selected) MaterialTheme.colors.onPrimary else MaterialTheme.colors.onSurface
                     Row(Modifier.fillMaxWidth().background(background).clickable(enabled = enabled) { onSelect(index) }.padding(4.dp)) {
