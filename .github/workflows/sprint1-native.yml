@@ -99,7 +99,20 @@ jobs:
             $descriptors = & javap -s -classpath desktop/build/classes/kotlin/main com.vibetoon.nativebridge.LayerInfo
             if (!($descriptors -match '\(ILjava/lang/String;IIIIFZIILjava/lang/String;Z\)V')) { throw 'LayerInfo JNI constructor descriptor mismatch' }
             Run 'Compose triangle and renderer smoke' { .\gradlew.bat :desktop:triangleComposeSmoke :desktop:rendererComposeSmoke :desktop:psdComposeSmoke --no-daemon }
-            Run 'Create experimental portable' { pwsh -NoProfile -File tools/windows/package-portable.ps1 }
+            # Validate input paths with spaces as well as the relocated app path below.
+            $packageInputs = Join-Path $env:RUNNER_TEMP 'portable package inputs'
+            $nativeInput = Join-Path $packageInputs 'native release'
+            $angleInput = Join-Path $packageInputs 'angle install'
+            foreach ($dir in @($nativeInput, (Join-Path $angleInput 'bin'), (Join-Path $angleInput 'share/angle'), (Join-Path $angleInput 'share/zlib'))) {
+              New-Item -ItemType Directory -Force -Path $dir | Out-Null
+            }
+            foreach ($dll in @('vibetoon_native.dll', 'libEGL.dll', 'libGLESv2.dll')) {
+              Copy-Item -LiteralPath (Join-Path 'out/native/Release' $dll) -Destination $nativeInput
+            }
+            Copy-Item -LiteralPath (Join-Path $installed 'x64-windows/bin/libz.dll') -Destination (Join-Path $angleInput 'bin')
+            Copy-Item -LiteralPath (Join-Path $installed 'x64-windows/share/angle/copyright') -Destination (Join-Path $angleInput 'share/angle')
+            Copy-Item -LiteralPath (Join-Path $installed 'x64-windows/share/zlib/copyright') -Destination (Join-Path $angleInput 'share/zlib')
+            Run 'Create experimental portable' { pwsh -NoProfile -File tools/windows/package-portable.ps1 -NativeDir $nativeInput -AngleDir $angleInput }
             $portable = Join-Path $env:GITHUB_WORKSPACE 'desktop/build/compose/binaries/main/app/VibeToonPreview'
             foreach ($file in @('VibeToonPreview.exe', 'LICENSE', 'THIRD_PARTY_NOTICES.txt', 'libEGL.dll', 'libGLESv2.dll', 'libz.dll', 'runtime/bin/jawt.dll', 'licenses/ANGLE.txt', 'licenses/ANGLE-xxHash.txt', 'licenses/Zlib-vcpkg.txt', 'licenses/Chromium.txt', 'licenses/Chromium-zlib.txt', 'Check-Runtime.ps1', 'README-RUNTIME.txt', 'licenses/PSD-SDK.txt', 'licenses/JCodec.txt', 'licenses/JSR305.txt', 'licenses/Apache-2.0.txt', 'licenses/Commons-Compress-NOTICE.txt', 'SHA256SUMS.txt')) {
               if (!(Test-Path (Join-Path $portable $file))) { throw "Portable missing $file" }
@@ -115,6 +128,12 @@ jobs:
               Run "PE imports $binary" { & $dumpbin.FullName /DEPENDENTS $binary }
             }
             $python = (Get-Command python).Source
+            # Copy the whole image to a path with spaces and verify every manifest entry.
+            $relocated = Join-Path $env:RUNNER_TEMP 'portable image with spaces'
+            Copy-Item -LiteralPath $portable -Destination $relocated -Recurse
+            if (!(Test-Path -LiteralPath (Join-Path $relocated 'VibeToonPreview.exe'))) { throw 'Relocated portable launcher missing' }
+            Run 'Relocated portable SHA-256 inventory' { & $python tools/windows/check_package_manifest.py $relocated }
+            $portable = $relocated
             # Exercise quoting using both input and output paths with spaces, outside the app directory.
             $smoke = Join-Path $env:RUNNER_TEMP 'portable export smoke'
             New-Item -ItemType Directory -Force $smoke | Out-Null
