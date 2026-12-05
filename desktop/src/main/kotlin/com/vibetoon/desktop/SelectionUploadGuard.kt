@@ -8,10 +8,7 @@ internal fun isPreviewContextLoss(error: Throwable): Boolean =
     error is IllegalStateException && error.message?.startsWith("EGL_CONTEXT_LOST:") == true
 
 /** Cleanup errors may be attached to a wrapped primary exception. */
-internal fun selectionCleanupFailures(error: Throwable): List<Throwable> = buildList {
-    for (item in error.suppressed.toList() + (error.cause?.suppressed?.toList() ?: emptyList()))
-        if (none { it === item }) add(item)
-}
+internal fun selectionCleanupFailures(error: Throwable): List<Throwable> = relatedErrors(error).errors
 
 /** Mark the exact boundary before the first potentially mutating upload; also covers document close. */
 internal fun <T> guardSelectionUpload(block: (markUploadAttempt: () -> Unit) -> T): T {
@@ -64,6 +61,6 @@ internal fun <D, T> withPsdDocument(
 /** Do not retry while a document close result is uncertain, even for a recognized context loss. */
 internal fun psdCloseFailureDetail(tracker: PsdCloseTracker, primary: Throwable): String? {
     val close = tracker.failure ?: return null
-    return "PSD close failed; handle state unknown. Original: ${primary.javaClass.simpleName}: ${primary.message}; " +
-        "close: ${close.javaClass.simpleName}: ${close.message}"
+    return "PSD close failed; handle state unknown. Original: ${diagnosticDetail(primary)}; " +
+        "close: ${diagnosticDetail(close)}"
 }

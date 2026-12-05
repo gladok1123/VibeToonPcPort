@@ -264,9 +264,7 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
     }
 
     private fun logPreviewRelatedFailures(error: Throwable) {
-        selectionCleanupFailures(error).forEach {
-            System.err.println("Preview operation accompanying error: ${it.javaClass.simpleName}: ${it.message}")
-        }
+        relatedErrorLines(error, "Preview operation accompanying error").forEach(System.err::println)
     }
 
     /** Serialize PSD reopen/decode/upload with drawFrame; recoverable errors keep the prior selection. */
@@ -291,7 +289,7 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
                 if (closeFailure != null) { publishRendererFailure(closeFailure); return@execute }
                 if (!recoverAfterLoss(e)) {
                     if (isPreviewContextLoss(e)) return@execute // recovery failure already published
-                    val detail = "${e.javaClass.simpleName}: ${e.message}"
+                    val detail = diagnosticDetail(e)
                     if (selectionNeedsShutdown(e)) publishRendererFailure(detail)
                     else publishLayers(LayerPanelState.from(layerState, detail))
                 }
@@ -321,7 +319,7 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
             true
         } catch (failure: Throwable) {
             logPreviewRelatedFailures(failure)
-            publishRendererFailure("Context recovery failed: ${failure.javaClass.simpleName}: ${failure.message}")
+            publishRendererFailure("Context recovery failed: ${diagnosticDetail(failure)}")
             false
         }
     }
@@ -414,7 +412,7 @@ class RendererPreview(private val triangle: Boolean = false, private val psdPath
                     return@execute
                 }
                 if (isPreviewContextLoss(e)) return@execute // recovery failure already published
-                publishRendererFailure("${e.javaClass.simpleName}: ${e.message}")
+                publishRendererFailure(diagnosticDetail(e))
             }
         }
     }

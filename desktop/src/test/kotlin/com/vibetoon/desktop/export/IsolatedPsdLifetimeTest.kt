@@ -67,6 +67,20 @@ class IsolatedPsdLifetimeTest {
         assertTrue(diagnostics[1].contains("close failed"))
     }
 
+    private class NoSuppressionException(message: String) : Exception(message, null, false, true)
+
+    @Test fun disabledSuppressionStillReportsPrimaryAndCloseFailure() {
+        val fake = FakeReader(); val primary = NoSuppressionException("decode failed")
+        val close = IllegalStateException("close failed")
+        fake.decodeError = primary; fake.closeError = close
+        val error = assertFailsWith<PsdExportCleanupException> { isolatedPsdFrame(Path.of("x"), 1, fake) }
+        assertSame(primary, error.cause); assertSame(close, error.suppressed.single())
+        assertEquals(1, fake.closes)
+        val lines = exportErrorLines(error)
+        assertEquals("Export failed: decode failed", lines.first())
+        assertTrue(lines.any { it.contains("close failed") })
+    }
+
     @Test fun closeFailureAfterDecodePreventsReturningAFrame() {
         val fake = FakeReader(); val close = IllegalStateException("close failed"); fake.closeError = close
         var frameReturned = false
